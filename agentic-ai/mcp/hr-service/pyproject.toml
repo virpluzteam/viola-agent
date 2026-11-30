@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hr-mcp"
+version = "0.1.0"
+description = "MCP servers (stdio) for HR work sites, attendance, and leave"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.28.0,<1",
+    "mcp>=1.26.0,<2",
+    "mcp-common",
+    "redis>=5.0.0,<6",
+    "redis-runtime",
+]
+
+[project.scripts]
+hr-mcp-worksite = "crud_worksite:main"
+hr-mcp-attendance = "crud_attendance_punch:main"
+hr-mcp-check-in-link = "crud_check_in_link:main"
+hr-mcp-leave = "crud_leave_application:main"
+
+[project.entry-points."viola.mcp_fragments"]
+hr = "hr_mcp:load_fragment"
+
+[tool.setuptools]
+py-modules = ["crud_worksite", "crud_attendance_punch", "crud_check_in_link", "crud_leave_application"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["hr_mcp*"]
+
+[tool.setuptools.package-data]
+hr_mcp = ["fragment.json"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-asyncio>=1.0", "fakeredis[lua]>=2.26.0"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.uv.sources]
+redis-runtime = { path = "../../../packages/redis", editable = true }
+mcp-common = { path = "../../../packages/mcp-common", editable = true }

@@ -1,0 +1,104 @@
+# Agentic-AI overlay — NOT standalone. Always merge with core compose:
+#
+#   docker compose -f infra/deployment/docker-compose.yml \
+#     -f infra/deployment/docker-compose.agentic-ai.yml up -d --build
+#
+# Requires core stack (identity-service, backend-network) from docker-compose.yml.
+
+services:
+  viola-agent:
+    build:
+      context: ../..
+      dockerfile: agentic-ai/viola-agent/Dockerfile
+    container_name: viola-agent-serve
+    env_file:
+      - .env
+    environment:
+      UNI_API_KEY: ${UNI_API_KEY:-}
+      UNI_API_BASE: ${UNI_API_BASE:-https://hk.uniapi.io/v1}
+      MODEL_PROVIDER_DEFAULT: ${MODEL_PROVIDER_DEFAULT:-uniapi}
+      LLM_MODEL_DEFAULT: ${LLM_MODEL_DEFAULT:-}
+      PER_USER_PER_WORKSPACE: ${PER_USER_PER_WORKSPACE:-true}
+      LLM_MODEL_TRANSCRIPTION: ${LLM_MODEL_TRANSCRIPTION:-whisper-1}
+      TRANSCRIPTION_LANGUAGE: ${TRANSCRIPTION_LANGUAGE:-yue}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TOOL_PERSISTENCE_VIA_MCP_ONLY: ${TOOL_PERSISTENCE_VIA_MCP_ONLY:-true}
+      AGENT_BACKGROUND_TASK: ${AGENT_BACKGROUND_TASK:-false}
+      TOOL_ALLOW_SCHEDULED_TASKS_ON_API: ${TOOL_ALLOW_SCHEDULED_TASKS_ON_API:-false}
+      AGENT_TIMEZONE_DEFAULT: ${AGENT_TIMEZONE_DEFAULT:-Asia/Hong_Kong}
+      VIOLA_API_SERVER_KEY: ${VIOLA_API_SERVER_KEY:-}
+      AGENT_EXTRA_SYSTEM_PROMPT: ${AGENT_EXTRA_SYSTEM_PROMPT:-}
+      IDENTITY_SERVICE_INTERNAL_URL: ${IDENTITY_SERVICE_INTERNAL_URL:-http://nginx:8080}
+      BILLING_SERVICE_INTERNAL_URL: ${BILLING_SERVICE_INTERNAL_URL:-http://billing-service:8006}
+      REDIS_URL: redis://redis:6379/0
+    command:
+      [
+        "serve",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8900",
+        "-w",
+        "/home/viola/.viola/workspace",
+        "--verbose",
+      ]
+    volumes:
+      - viola-agent-data:/home/viola/.viola
+    ports:
+      - "8900:8900"
+    restart: unless-stopped
+    depends_on:
+      identity-service:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8900/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    networks:
+      - backend-network
+
+  viola-twilio-webhook:
+    build:
+      context: ../..
+      dockerfile: agentic-ai/viola-agent/Dockerfile
+    container_name: viola-twilio-webhook
+    working_dir: /app
+    user: viola
+    env_file:
+      - .env
+    environment:
+      VIOLA_API_BASE: ${AGENT_SERVICE_INTERNAL_URL:-http://viola-agent:8900}
+      IDENTITY_SERVICE_INTERNAL_URL: ${IDENTITY_SERVICE_INTERNAL_URL:-http://nginx:8080}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_WHATSAPP_NUMBER: ${TWILIO_WHATSAPP_NUMBER:-}
+      MESSAGING_SERVICE_SID: ${MESSAGING_SERVICE_SID:-}
+      REDIS_URL: redis://redis:6379/0
+    entrypoint: ["python", "-m", "uvicorn"]
+    command: ["main:app", "--host", "0.0.0.0", "--port", "8800"]
+    ports:
+      - "127.0.0.1:8800:8800"
+    restart: unless-stopped
+    depends_on:
+      viola-agent:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8800/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    networks:
+      - backend-network
+
+volumes:
+  viola-agent-data:

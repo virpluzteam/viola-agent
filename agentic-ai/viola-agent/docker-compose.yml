@@ -1,0 +1,60 @@
+x-common-config: &common-config
+  build:
+    context: ../..
+    dockerfile: agentic-ai/viola-agent/Dockerfile
+  volumes:
+    - ~/.viola:/home/viola/.viola
+  cap_drop:
+    - ALL
+  cap_add:
+    - SYS_ADMIN
+  security_opt:
+    - apparmor=unconfined
+    - seccomp=unconfined
+
+services:
+  viola-gateway:
+    container_name: viola-gateway
+    <<: *common-config
+    command: ["gateway"]
+    restart: unless-stopped
+    ports:
+      - 18790:18790
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 1G
+        reservations:
+          cpus: "0.25"
+          memory: 256M
+
+  viola-api:
+    container_name: viola-api
+    <<: *common-config
+    command:
+      ["serve", "--host", "0.0.0.0", "-w", "/home/viola/.viola/api-workspace", "--verbose"]
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:8900:8900
+    environment:
+      # Force all business entity writes through MCP (projects_create etc.).
+      TOOL_PERSISTENCE_VIA_MCP_ONLY: "true"
+      # Arteland MCP: BUSINESS_SERVICE_INTERNAL_URL; token enables projects CRUD + all_users, clients MCP, quotations MCP.
+      # VIOLA_TOOLS_ARTELAND_PROJECTS_MCP / _CLIENTS_MCP / _QUOTATIONS_MCP / _INVOICES_MCP=false to disable each server.
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 1G
+        reservations:
+          cpus: "0.25"
+          memory: 256M
+
+  viola-cli:
+    <<: *common-config
+    profiles:
+      - cli
+    command: ["status"]
+    stdin_open: true
+    tty: true

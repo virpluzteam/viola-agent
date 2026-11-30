@@ -1,0 +1,15 @@
+# Applied only when the build context is this directory.
+# Compose builds viola-agent from the repo root; see /.dockerignore.
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+*.egg-info
+dist/
+build/
+.git
+.env
+.assets
+node_modules/
+bridge/dist/
+workspace/

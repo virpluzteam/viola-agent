@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "identity-mcp"
+version = "0.1.0"
+description = "MCP servers (stdio) for identity users and inbox notifications"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.28.0,<1",
+    "mcp>=1.26.0,<2",
+    "mcp-common",
+    "redis>=5.0.0,<6",
+    "redis-runtime",
+]
+
+[project.scripts]
+business-mcp-inbox = "crud_inbox.server:main"
+business-mcp-identity = "crud_identity:main"
+
+[project.entry-points."viola.mcp_fragments"]
+identity = "identity_mcp:load_fragment"
+
+[tool.setuptools]
+py-modules = ["crud_identity"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = [
+    "identity_mcp*",
+    "crud_inbox*",
+]
+
+[tool.setuptools.package-data]
+identity_mcp = ["fragment.json"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-asyncio>=1.0", "fakeredis[lua]>=2.26.0"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.uv.sources]
+redis-runtime = { path = "../../../packages/redis", editable = true }
+mcp-common = { path = "../../../packages/mcp-common", editable = true }

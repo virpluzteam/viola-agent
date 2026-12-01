@@ -6,7 +6,6 @@ import re
 from abc import ABC, abstractmethod
 from contextlib import suppress
 from collections.abc import Awaitable, Callable
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -15,10 +14,6 @@ from typing import Any
 from loguru import logger
 
 from viola.utils.helpers import image_placeholder_text
-
-# End user (identity user id) behind the current request; sent upstream as the
-# OpenAI ``user`` field so gateways like OpenRouter attribute each generation.
-llm_end_user: ContextVar[str | None] = ContextVar("llm_end_user", default=None)
 
 
 @dataclass
@@ -67,6 +62,9 @@ class LLMResponse:
     error_code: str | None = None  # Provider/code semantic, e.g. rate_limit_exceeded.
     error_retry_after_s: float | None = None
     error_should_retry: bool | None = None
+    # Upstream response id / actual model, used for usage billing.
+    response_id: str | None = None
+    model: str | None = None
 
     @property
     def has_tool_calls(self) -> bool:
@@ -488,11 +486,13 @@ class LLMProvider(ABC):
     async def _safe_chat(self, **kwargs: Any) -> LLMResponse:
         """Call chat() and convert unexpected exceptions to error responses."""
         try:
-            return await self.chat(**kwargs)
+            response = await self.chat(**kwargs)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             return LLMResponse(content=f"Error calling LLM: {exc}", finish_reason="error")
+        await self._report_billing(response, kwargs)
+        return response
 
     async def chat_stream(
         self,
@@ -524,11 +524,29 @@ class LLMProvider(ABC):
     async def _safe_chat_stream(self, **kwargs: Any) -> LLMResponse:
         """Call chat_stream() and convert unexpected exceptions to error responses."""
         try:
-            return await self.chat_stream(**kwargs)
+            response = await self.chat_stream(**kwargs)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             return LLMResponse(content=f"Error calling LLM: {exc}", finish_reason="error")
+        await self._report_billing(response, kwargs)
+        return response
+
+    async def _report_billing(self, response: LLMResponse, kwargs: dict[str, Any]) -> None:
+        """Report token usage of one successful call to the billing service."""
+        if response.finish_reason == "error" or not response.usage:
+            return
+        from viola import billing
+
+        model = response.model or kwargs.get("model")
+        if not model:
+            try:
+                model = self.get_default_model()
+            except Exception:
+                model = None
+        await billing.record_llm_usage(
+            usage=response.usage, model=model, response_id=response.response_id,
+        )
 
     async def chat_stream_with_retry(
         self,

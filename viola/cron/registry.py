@@ -174,6 +174,10 @@ class CronRegistry:
         """Register internal jobs (e.g. Dream) on the root store only."""
         return self._default.register_system_job(job)
 
+    def unregister_system_job(self, job_id: str) -> bool:
+        """Drop an internal job from the root store (see ``register_system_job``)."""
+        return self._default.unregister_system_job(job_id)
+
     def list_jobs(self, include_disabled: bool = False) -> list[CronJob]:
         """Aggregate jobs across all stores (for startup logging)."""
         jobs = self._default.list_jobs(include_disabled=include_disabled)

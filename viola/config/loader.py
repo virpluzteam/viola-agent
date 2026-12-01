@@ -165,8 +165,59 @@ def load_config(config_path: Path | None = None) -> Config:
     _apply_agent_defaults_env_overrides(config)
     _apply_tools_env_overrides(config)
     _apply_api_env_overrides(config)
+    _apply_feature_switch_env_overrides(config)
     _apply_ssrf_whitelist(config)
     return config
+
+
+_TRUE_VALUES = ("1", "true", "yes", "on")
+_FALSE_VALUES = ("0", "false", "no", "off")
+
+
+def _env_bool(key: str) -> bool | None:
+    """Tri-state env switch: ``True`` / ``False`` when set, ``None`` when unset or empty."""
+    raw = _first_nonempty_env(key).lower()
+    if not raw:
+        return None
+    if raw in _TRUE_VALUES:
+        return True
+    if raw in _FALSE_VALUES:
+        return False
+    logger.warning("Ignoring {}={!r}: expected true or false", key, raw)
+    return None
+
+
+def _apply_feature_switch_env_overrides(config: Config) -> None:
+    """Overlay the ``.env`` feature switches. Env wins over ``config.json``; unset keeps it.
+
+    - ``VIOLA_DREAM_ENABLED`` → ``agents.defaults.dream.enabled``
+    - ``VIOLA_HEARTBEAT_ENABLED`` → ``gateway.heartbeat.enabled``
+    - ``VIOLA_WHATSAPP_BRIDGE_ENABLED`` → ``channels.whatsapp.enabled`` (experimental
+      Node bridge channel; WhatsApp via Twilio does not depend on it)
+    """
+    dream = _env_bool("VIOLA_DREAM_ENABLED")
+    if dream is not None:
+        config.agents.defaults.dream.enabled = dream
+    heartbeat = _env_bool("VIOLA_HEARTBEAT_ENABLED")
+    if heartbeat is not None:
+        config.gateway.heartbeat.enabled = heartbeat
+    bridge = _env_bool("VIOLA_WHATSAPP_BRIDGE_ENABLED")
+    if bridge is not None:
+        section = getattr(config.channels, "whatsapp", None)
+        if isinstance(section, BaseModel):
+            section.enabled = bridge
+        else:
+            merged = dict(section) if isinstance(section, dict) else {}
+            merged["enabled"] = bridge
+            setattr(config.channels, "whatsapp", merged)
+
+
+def whatsapp_bridge_enabled(config: Config) -> bool:
+    """Whether the experimental Node WhatsApp bridge channel is switched on."""
+    section = getattr(config.channels, "whatsapp", None)
+    if isinstance(section, dict):
+        return bool(section.get("enabled", False))
+    return bool(getattr(section, "enabled", False))
 
 
 def _apply_api_env_overrides(config: Config) -> None:

@@ -18,7 +18,6 @@ if TYPE_CHECKING:
     from viola.config.schema import Config
     from viola.cron.registry import CronRegistry
     from viola.cron.service import CronService
-    from viola.cron.types import CronJob
     from viola.heartbeat.service import HeartbeatService
     from viola.session.manager import SessionManager
 
@@ -41,6 +40,39 @@ def _pick_api_heartbeat_target(session_manager: SessionManager) -> tuple[str, st
     return "api", "default", None
 
 
+def configure_dream(
+    config: Config,
+    agent: AgentLoop,
+    cron: CronService | CronRegistry,
+) -> bool:
+    """Register the Dream system job when ``agents.defaults.dream.enabled`` is on.
+
+    When off, any Dream job left in the cron store by an earlier run is removed so it
+    cannot fire. Used by both ``viola serve`` and ``viola gateway``. Returns the switch.
+    """
+    from viola.cron.types import CronJob, CronPayload
+
+    dream_cfg = config.agents.defaults.dream
+    if not dream_cfg.enabled:
+        cron.unregister_system_job("dream")
+        logger.info("Dream: disabled")
+        return False
+
+    if dream_cfg.model_override:
+        agent.dream.model = dream_cfg.model_override
+    agent.dream.max_batch_size = dream_cfg.max_batch_size
+    agent.dream.max_iterations = dream_cfg.max_iterations
+    agent.dream.annotate_line_ages = dream_cfg.annotate_line_ages
+    cron.register_system_job(CronJob(
+        id="dream",
+        name="dream",
+        schedule=dream_cfg.build_schedule(config.agents.defaults.timezone),
+        payload=CronPayload(kind="system_event"),
+    ))
+    logger.info("Dream: enabled ({})", dream_cfg.describe_schedule())
+    return True
+
+
 def install_api_background_tasks(
     config: Config,
     agent: AgentLoop,
@@ -53,7 +85,7 @@ def install_api_background_tasks(
     from viola.agent.tools.cron import CronTool
     from viola.agent.tools.message import MessageTool
     from viola.cron.registry import CronRegistry, create_cron_backend
-    from viola.cron.types import CronJob, CronPayload
+    from viola.cron.types import CronJob
     from viola.heartbeat.service import HeartbeatService
 
     hb_cfg = config.gateway.heartbeat
@@ -71,6 +103,9 @@ def install_api_background_tasks(
 
     async def on_cron_job(job: CronJob) -> str | None:
         if job.name == "dream":
+            if not config.agents.defaults.dream.enabled:
+                logger.info("Dream: disabled, skipping scheduled run")
+                return None
             try:
                 seen: set[int] = set()
                 for runtime in agent._workspace_runtimes.values():
@@ -190,18 +225,7 @@ def install_api_background_tasks(
         timezone=config.agents.defaults.timezone,
     )
 
-    dream_cfg = config.agents.defaults.dream
-    if dream_cfg.model_override:
-        agent.dream.model = dream_cfg.model_override
-    agent.dream.max_batch_size = dream_cfg.max_batch_size
-    agent.dream.max_iterations = dream_cfg.max_iterations
-    agent.dream.annotate_line_ages = dream_cfg.annotate_line_ages
-    cron.register_system_job(CronJob(
-        id="dream",
-        name="dream",
-        schedule=dream_cfg.build_schedule(config.agents.defaults.timezone),
-        payload=CronPayload(kind="system_event"),
-    ))
+    configure_dream(config, agent, cron)
 
     agent.cron_service = cron
     return ApiBackgroundHandles(cron=cron, heartbeat=heartbeat)
@@ -210,10 +234,11 @@ def install_api_background_tasks(
 async def start_api_background_tasks(handles: ApiBackgroundHandles) -> None:
     await handles.cron.start()
     await handles.heartbeat.start()
+    hb = handles.heartbeat
     logger.info(
-        "API background tasks started (cron jobs={}, heartbeat every {}s)",
+        "API background tasks started (cron jobs={}, heartbeat {})",
         len(handles.cron.list_jobs(include_disabled=True)),
-        handles.heartbeat.interval_s,
+        f"every {hb.interval_s}s" if hb.enabled else "disabled",
     )
 
 

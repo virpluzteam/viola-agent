@@ -742,6 +742,31 @@ def migrate_user_workspaces(
 # ============================================================================
 
 
+def _serve_switch_lines(config: Config) -> list[tuple[str, str]]:
+    """Feature switch rows for the ``viola serve`` startup summary (label, state)."""
+    from viola.config.loader import whatsapp_bridge_enabled
+
+    background = config.api.background_tasks
+    dream = config.agents.defaults.dream
+    hb = config.gateway.heartbeat
+
+    def _needs_background(on_text: str) -> str:
+        if background:
+            return on_text
+        return "[yellow]on, but not running (background tasks off)[/yellow]"
+
+    return [
+        ("Bg tasks", "on (cron, proactive delivery)" if background else "off"),
+        ("Dream", _needs_background(f"on ({dream.describe_schedule()})") if dream.enabled else "off"),
+        ("Heartbeat", _needs_background(f"on (every {hb.interval_s}s)") if hb.enabled else "off"),
+        (
+            "WA bridge",
+            "[yellow]on (experimental; only used by viola gateway)[/yellow]"
+            if whatsapp_bridge_enabled(config) else "off",
+        ),
+    ]
+
+
 @app.command()
 def serve(
     port: int | None = typer.Option(None, "--port", "-p", help="API server port"),
@@ -837,12 +862,8 @@ def serve(
         f"  [cyan]Redis[/cyan]    : {'configured' if settings.redis_url else '[yellow]off (in-memory, single process)[/yellow]'}"
     )
     console.print(f"  [cyan]Timeout[/cyan]  : {timeout}s")
-    if api_background is not None:
-        hb = runtime_config.gateway.heartbeat
-        console.print(
-            f"  [cyan]Background[/cyan]: cron + heartbeat "
-            f"(every {hb.interval_s}s, enabled={hb.enabled})"
-        )
+    for label, state in _serve_switch_lines(runtime_config):
+        console.print(f"  [cyan]{label:<9}[/cyan]: {state}")
     mcp_servers = sorted(runtime_config.tools.mcp_servers.keys())
     if mcp_servers:
         console.print(f"  [cyan]MCP[/cyan]      : {', '.join(mcp_servers)}")
@@ -1036,6 +1057,9 @@ def _run_gateway(
         """Execute a cron job through the agent."""
         # Dream is an internal job — run directly, not through the agent loop.
         if job.name == "dream":
+            if not config.agents.defaults.dream.enabled:
+                logger.info("Dream: disabled, skipping scheduled run")
+                return None
             try:
                 seen: set[int] = set()
                 for runtime in agent._workspace_runtimes.values():
@@ -1197,7 +1221,10 @@ def _run_gateway(
     if cron_status["jobs"] > 0:
         console.print(f"[green]✓[/green] Cron: {cron_status['jobs']} scheduled jobs")
 
-    console.print(f"[green]✓[/green] Heartbeat: every {hb_cfg.interval_s}s")
+    if hb_cfg.enabled:
+        console.print(f"[green]✓[/green] Heartbeat: every {hb_cfg.interval_s}s")
+    else:
+        console.print("[dim]-[/dim] Heartbeat: disabled")
 
     async def _health_server(host: str, health_port: int):
         """Lightweight HTTP health endpoint on the gateway port."""
@@ -1241,21 +1268,14 @@ def _run_gateway(
         console.print(f"[green]✓[/green] Health endpoint: http://{host}:{health_port}/health")
         async with server:
             await server.serve_forever()
-    # Register Dream system job (always-on, idempotent on restart)
+    # Register the Dream system job only when switched on (idempotent on restart).
+    from viola.runtime.background_tasks import configure_dream
+
     dream_cfg = config.agents.defaults.dream
-    if dream_cfg.model_override:
-        agent.dream.model = dream_cfg.model_override
-    agent.dream.max_batch_size = dream_cfg.max_batch_size
-    agent.dream.max_iterations = dream_cfg.max_iterations
-    agent.dream.annotate_line_ages = dream_cfg.annotate_line_ages
-    from viola.cron.types import CronJob, CronPayload
-    cron.register_system_job(CronJob(
-        id="dream",
-        name="dream",
-        schedule=dream_cfg.build_schedule(config.agents.defaults.timezone),
-        payload=CronPayload(kind="system_event"),
-    ))
-    console.print(f"[green]✓[/green] Dream: {dream_cfg.describe_schedule()}")
+    if configure_dream(config, agent, cron):
+        console.print(f"[green]✓[/green] Dream: {dream_cfg.describe_schedule()}")
+    else:
+        console.print("[dim]-[/dim] Dream: disabled")
 
     async def _open_browser_when_ready() -> None:
         """Wait for the gateway to bind, then point the user's browser at the webui."""

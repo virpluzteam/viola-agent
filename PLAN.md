@@ -1,6 +1,6 @@
 # Viola Agent — 通用化与发布计划（第一版发布）
 
-> 状态：阶段 0–2 已完成（分支 `chore/phase-0-cleanup`，未推送）
+> 状态：阶段 0–3 已完成（分支 `chore/phase-0-cleanup`，未推送）
 > 日期：2026-12-01（根据两轮评审意见修订）
 >
 > 相关文档：
@@ -201,15 +201,18 @@ VIOLA_WHATSAPP_BRIDGE_ENABLED=false   # 实验功能
 
 ### 阶段 3：功能开关
 
-- [ ] `DreamConfig` 加 `enabled: bool = False`。Dream 在**两个地方**无条件注册，两处都要判断：
-  - [ ] `viola/runtime/background_tasks.py:199`（`viola serve`，容器里实际运行的是这一处）
-  - [ ] `viola/cli/commands.py:1211`（`viola gateway`）
-  - [ ] 关闭时启动日志打印 `Dream: disabled`
-- [ ] `HeartbeatConfig.enabled` 默认值改成 `False`
-- [ ] `api.background_tasks`：Docker 镜像里设为 `true`（定时任务和 `notify.send` 需要）；它只控制后台任务是否启动，Dream 和 Heartbeat 仍然各自受开关控制
-- [ ] 把 `VIOLA_DREAM_ENABLED`、`VIOLA_HEARTBEAT_ENABLED`、`VIOLA_WHATSAPP_BRIDGE_ENABLED` 映射到对应配置
-- [ ] bridge 关闭时不加载 `viola/channels/whatsapp.py`；Docker 默认镜像里不装 Node
-- [ ] 启动日志列出每个开关的状态
+> ✅ 2026-12-01 完成。`ruff check viola/` 全部通过，pytest 164 个全部通过（新增 `tests/config/test_feature_switches.py`）；用假凭据启动 `viola serve`，启动摘要里能看到每个开关的状态。
+
+- [x] `DreamConfig` 加 `enabled: bool = False`。Dream 在**两个地方**无条件注册，两处都要判断：
+  - [x] `viola/runtime/background_tasks.py`（`viola serve`，容器里实际运行的是这一处）
+  - [x] `viola/cli/commands.py`（`viola gateway`）
+  - [x] 关闭时启动日志打印 `Dream: disabled`
+  - 两处都改为调用同一个 `configure_dream()`。关闭时还会把之前运行留在 cron store 里的 `dream` 任务删掉（cron store 是持久化的，只是不注册的话旧任务照样会触发）；两处的 cron 回调在关闭时也会跳过 Dream
+- [x] `HeartbeatConfig.enabled` 默认值改成 `False`
+- [x] `api.background_tasks`：只控制后台任务（定时任务、主动发送）是否启动，Dream 和 Heartbeat 仍然各自受开关控制；已写进 `ApiConfig` 的字段说明。Docker 镜像里设为 `true` 留到阶段 6
+- [x] 把 `VIOLA_DREAM_ENABLED`、`VIOLA_HEARTBEAT_ENABLED`、`VIOLA_WHATSAPP_BRIDGE_ENABLED` 映射到对应配置（`viola/config/loader.py`）：环境变量优先，没设或为空时保留 `config.json` 的值，无法识别的值打印警告并忽略。没有直接用 `Settings` 里的同名字段，因为它们分不出"没设"和"false"，没法让 `config.json` 生效
+- [x] bridge 关闭时不加载 `viola/channels/whatsapp.py`：`ChannelManager` 先检查 `enabled` 再导入渠道模块（这个 fork 里渠道是固定列表，没有 pkgutil / entry point 扫描）。注意 `viola serve` 本来就不启动渠道，bridge 只在 `viola gateway` 下有效。Docker 镜像去掉 Node 留到阶段 6
+- [x] 启动日志列出每个开关的状态：`viola serve` 的启动摘要多了 `Bg tasks`、`Dream`、`Heartbeat`、`WA bridge` 四行；开关打开但后台任务没开时会提示"on, but not running"。`viola gateway` 的 Heartbeat 也改为关闭时显示 disabled
 
 ### 阶段 4：通知模块（替代 notification-service）
 

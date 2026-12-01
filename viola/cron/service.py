@@ -538,6 +538,23 @@ class CronService:
         logger.info("Cron: registered system job '{}' ({})", job.name, job.id)
         return job
 
+    def unregister_system_job(self, job_id: str) -> bool:
+        """Drop an internal system job (e.g. Dream switched off). Returns True if removed."""
+        store = self._load_store()
+        if store is None:
+            return False
+        before = len(store.jobs)
+        store.jobs = [
+            j for j in store.jobs
+            if not (j.id == job_id and j.payload.kind == "system_event")
+        ]
+        if len(store.jobs) == before:
+            return False
+        self._save_store()
+        self._arm_timer()
+        logger.info("Cron: unregistered system job {}", job_id)
+        return True
+
     def remove_job(self, job_id: str) -> Literal["removed", "protected", "not_found"]:
         """Remove a job by ID, unless it is a protected system job."""
         store = self._load_store()

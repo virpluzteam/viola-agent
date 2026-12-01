@@ -52,6 +52,10 @@ class DreamConfig(Base):
 
     _HOUR_MS = 3_600_000
 
+    # Off by default: Dream spends LLM tokens in the background, and those tokens are
+    # billed to users. Env ``VIOLA_DREAM_ENABLED`` overrides this value.
+    enabled: bool = False
+
     interval_h: int = Field(default=2, ge=1)  # Every 2 hours by default
     cron: str | None = Field(default=None, exclude=True)  # Legacy compatibility override
     model_override: str | None = Field(
@@ -230,7 +234,9 @@ class ProvidersConfig(Base):
 class HeartbeatConfig(Base):
     """Heartbeat service configuration."""
 
-    enabled: bool = True
+    # Off by default: heartbeat spends LLM tokens in the background, and those tokens
+    # are billed to users. Env ``VIOLA_HEARTBEAT_ENABLED`` overrides this value.
+    enabled: bool = False
     interval_s: int = 30 * 60  # 30 minutes
     keep_recent_messages: int = 8
 
@@ -246,8 +252,11 @@ class ApiConfig(Base):
         validation_alias=AliasChoices("backgroundTasks", "background_tasks"),
         serialization_alias="backgroundTasks",
         description=(
-            "When True, ``viola serve`` starts cron + heartbeat (uses gateway.heartbeat settings) "
-            "and can deliver proactive messages via Twilio when credentials are configured."
+            "When True, ``viola serve`` starts the background task runner (cron jobs and "
+            "proactive Twilio delivery). It does NOT turn on Dream or Heartbeat: those "
+            "still obey their own switches (``agents.defaults.dream.enabled`` / "
+            "``gateway.heartbeat.enabled``, or env ``VIOLA_DREAM_ENABLED`` / "
+            "``VIOLA_HEARTBEAT_ENABLED``), which default to off."
         ),
     )
 

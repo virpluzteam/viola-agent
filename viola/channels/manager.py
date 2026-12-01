@@ -49,7 +49,7 @@ class ChannelManager:
 
     def _init_channels(self) -> None:
         """Initialize channels from the registry when enabled in config."""
-        from viola.channels.registry import discover_all
+        from viola.channels.registry import discover_channel_names, load_channel_class
         from viola.providers.transcription import resolve_transcription_credentials
 
         transcription_provider = self.config.channels.transcription_provider
@@ -59,7 +59,9 @@ class ChannelManager:
         transcription_language = self.config.channels.transcription_language
         transcription_model = self.config.channels.transcription_model or ""
 
-        for name, cls in discover_all().items():
+        # Check ``enabled`` before importing the channel module, so a switched-off
+        # channel (e.g. the experimental WhatsApp bridge) is never loaded at all.
+        for name in discover_channel_names():
             section = getattr(self.config.channels, name, None)
             if section is None:
                 continue
@@ -69,8 +71,10 @@ class ChannelManager:
                 else getattr(section, "enabled", False)
             )
             if not enabled:
+                logger.debug("Channel '{}' disabled; not loading it", name)
                 continue
             try:
+                cls = load_channel_class(name)
                 channel = cls(section, self.bus)
                 channel.transcription_provider = transcription_provider
                 channel.transcription_api_key = transcription_key

@@ -1,6 +1,6 @@
 # Viola Agent — 通用化与发布计划（第一版发布）
 
-> 状态：阶段 0–4 已完成，已推送到 `main`
+> 状态：阶段 0–5 已完成，已推送到 `main`
 > 日期：2026-12-01（根据两轮评审意见修订）
 >
 > 相关文档：
@@ -246,14 +246,23 @@ VIOLA_HEARTBEAT_ENABLED=false
 
 详细设计见 [docs/phase5-channels.md](docs/phase5-channels.md)（已确认，不需要再设计一轮）。
 
-- [ ] **profile**：只有 `whatsapp` 和 `portal`。每次 turn 都带上 profile（用 contextvar 传递，和现在 `billing_context` 的做法一样），`ToolRegistry` 按 profile 过滤
-- [ ] **工具默认关闭**：`whatsapp` 和 `portal` 默认都没有任何工具，所有工具必须在 `config.json` 里明确列出；新注册的工具不属于任何 profile
-- [ ] **高权限工具**要显式写出来才开启，启动时打印警告：shell、自我修改（`MyTool`）、cron、spawn、notebook，以及**用 stdio 命令启动的 MCP server**（它和 shell 一样能在本机执行命令）
-- [ ] 所有 profile 强制 `restrict_to_workspace=true`
-- [ ] **WhatsApp 身份**：session 和计费 user 都是 `wa:<E.164>`（来自验签后的 `From`）
-- [ ] **Portal 身份**：portal 后端用 server key 调用 `/v1/chat/completions`，请求体必须带 `user`（缺少时返回 400）；session 为 `portal:<user>:<session_id>`，计费 user 为 `portal:<user>`；portal 后端负责确认当前登录用户，agent 不处理 JWT
-- [ ] 删除共享的 `api:default` session：没有认证的请求返回 401
-- [ ] `VIOLA_API_SERVER_KEY` 为空时 `/v1/*` 全部返回 404；支持 `VIOLA_API_SERVER_KEY_PREVIOUS`，方便轮换
+> ✅ 2026-12-01 完成，已推送到 `main`。`ruff check viola/` 全部通过，pytest 274 个全部通过（新增 `tests/agent/test_profiles.py`、`tests/api/test_api_identity.py`，删除 `tests/api/test_api_billing_user.py`）；另外用假凭据实际启动 `viola serve` 确认了 401 / 200 / 400 和启动摘要。和计划不同或计划没写到的地方：
+> - **profile 从 session key 推出**，不是在每个入口分别设置：`wa:` / 旧的 `api:<号码>` → `whatsapp`，`portal:` → `portal`。这样用户的定时任务跑起来也在用户自己的 profile 下。没有 profile 的 turn（CLI、gateway、Dream、heartbeat）不过滤
+> - **工具写法**：完整名字、通配（`web_*`、`*`）、`mcp:<server>:<通配>`。高权限工具只认完整名字；stdio MCP server 的工具只认写明这个 server 的 `mcp:<server>:...` 或完整名字
+> - **`restrict_to_workspace`**：在 `viola serve` 启动时强制打开（工具在启动时读取这个值，没法按 turn 切换）；gateway 和 CLI 不受影响
+> - **`/v1/*`**：用一个 middleware 统一处理 404（没配 key）和 401（key 不对）；`/v1/media/{token}` 例外，用签名 token 认证。`user` 不能有 `:`，避免 session key 冲突
+> - **portal 按 user 限流兜底**：每个 `portal:<user>` 60 秒 30 次，超过返回 429
+> - 设计稿配置示例里的 `systemPromptAppend` 没有做，已从示例里删除
+> - `viola doctor` 的警告留到阶段 6，目前只在启动时打印
+
+- [x] **profile**：只有 `whatsapp` 和 `portal`。每次 turn 都带上 profile（用 contextvar 传递，和现在 `billing_context` 的做法一样），`ToolRegistry` 按 profile 过滤
+- [x] **工具默认关闭**：`whatsapp` 和 `portal` 默认都没有任何工具，所有工具必须在 `config.json` 里明确列出；新注册的工具不属于任何 profile
+- [x] **高权限工具**要显式写出来才开启，启动时打印警告：shell、自我修改（`MyTool`）、cron、spawn、notebook，以及**用 stdio 命令启动的 MCP server**（它和 shell 一样能在本机执行命令）
+- [x] 所有 profile 强制 `restrict_to_workspace=true`
+- [x] **WhatsApp 身份**：session 和计费 user 都是 `wa:<E.164>`（来自验签后的 `From`）
+- [x] **Portal 身份**：portal 后端用 server key 调用 `/v1/chat/completions`，请求体必须带 `user`（缺少时返回 400）；session 为 `portal:<user>:<session_id>`，计费 user 为 `portal:<user>`；portal 后端负责确认当前登录用户，agent 不处理 JWT
+- [x] 删除共享的 `api:default` session：没有认证的请求返回 401
+- [x] `VIOLA_API_SERVER_KEY` 为空时 `/v1/*` 全部返回 404；支持 `VIOLA_API_SERVER_KEY_PREVIOUS`，方便轮换
 
 ### 阶段 6：上手体验
 

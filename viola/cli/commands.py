@@ -755,6 +755,16 @@ def _serve_switch_lines(config: Config) -> list[tuple[str, str]]:
     ]
 
 
+def _serve_profile_lines(policies: dict) -> list[tuple[str, str]]:
+    """One startup summary row per channel profile: the tool entries it enables."""
+    labels = {"whatsapp": "WhatsApp", "portal": "Portal"}
+    rows: list[tuple[str, str]] = []
+    for name, policy in policies.items():
+        tools = ", ".join(policy.entries) if policy.entries else "none (chat only)"
+        rows.append((labels.get(name, name), f"tools: {tools}"))
+    return rows
+
+
 @app.command()
 def serve(
     port: int | None = typer.Option(None, "--port", "-p", help="API server port"),
@@ -791,6 +801,8 @@ def serve(
         raise typer.Exit(1)
 
     runtime_config = _load_runtime_config(config, workspace)
+    # Every serve turn belongs to a channel profile: tools never leave the workspace.
+    runtime_config.tools.restrict_to_workspace = True
     api_cfg = runtime_config.api
     host = host if host is not None else api_cfg.host
     port = port if port is not None else api_cfg.port
@@ -852,6 +864,13 @@ def serve(
     console.print(f"  [cyan]Timeout[/cyan]  : {timeout}s")
     for label, state in _serve_switch_lines(runtime_config):
         console.print(f"  [cyan]{label:<9}[/cyan]: {state}")
+    for label, state in _serve_profile_lines(agent_loop.tool_policies):
+        console.print(f"  [cyan]{label:<9}[/cyan]: {state}")
+    from viola.agent.profiles import high_risk_warnings
+
+    for warning in high_risk_warnings(agent_loop.tool_policies):
+        logger.warning("High-risk tools enabled: {}", warning)
+        console.print(f"[yellow]Warning:[/yellow] {warning}")
     mcp_servers = sorted(runtime_config.tools.mcp_servers.keys())
     if mcp_servers:
         console.print(f"  [cyan]MCP[/cyan]      : {', '.join(mcp_servers)}")

@@ -1,9 +1,13 @@
 """HTTP server for ``viola serve``.
 
-- ``/v1/chat/completions``, ``/v1/models``: OpenAI-compatible API
-- ``/v1/notify``: proactive WhatsApp message (server key only, see :mod:`viola.notify`)
+- ``/v1/chat/completions``, ``/v1/models``: OpenAI-compatible API for the portal backend
+- ``/v1/notify``: proactive WhatsApp message (see :mod:`viola.notify`)
 - ``/twilio/webhook``: Twilio WhatsApp webhook (when Twilio credentials are set)
 - ``/health``
+
+Every ``/v1/*`` route needs ``Authorization: Bearer <VIOLA_API_SERVER_KEY>`` (or the
+``VIOLA_API_SERVER_KEY_PREVIOUS`` key during rotation); without a configured key they all
+return 404. ``/v1/media/{token}`` is the one exception: the signed token is its credential.
 """
 
 from __future__ import annotations
@@ -28,7 +32,12 @@ from viola import billing
 from viola.agent.tools.mcp import _sanitize_name
 from viola.api.twilio_media import ingest_twilio_media_lines
 from viola.config.paths import get_media_dir
-from viola.infra.redis.guards import GuardUnavailableError, SessionBusyError, session_turn_lock
+from viola.infra.redis.guards import (
+    GuardUnavailableError,
+    SessionBusyError,
+    inbound_allowed,
+    session_turn_lock,
+)
 from viola.settings import get_settings
 from viola.utils.artifacts import discover_attachment_paths_from_text
 from viola.utils.helpers import safe_filename
@@ -52,8 +61,10 @@ __all__ = (
 )
 
 
-API_SESSION_KEY = "api:default"
-API_CHAT_ID = "default"
+DEFAULT_PORTAL_SESSION_ID = "default"
+MAX_ID_LENGTH = 128
+PORTAL_RATE_LIMIT_MAX = 30
+PORTAL_RATE_LIMIT_WINDOW_S = 60.0
 
 
 # ---------------------------------------------------------------------------
@@ -76,6 +87,49 @@ def _has_server_key(request: web.Request) -> bool:
         return False
     token = header[7:].strip().encode()
     return any(hmac.compare_digest(token, key.encode()) for key in keys)
+
+
+@web.middleware
+async def _v1_auth_middleware(request: web.Request, handler: Any) -> web.StreamResponse:
+    """``/v1/*``: 404 when no server key is configured, 401 without a valid key."""
+    if request.path.startswith("/v1/"):
+        if not get_settings().server_keys:
+            return _error_json(404, "Not found", "not_found")
+        if not request.path.startswith("/v1/media/") and not _has_server_key(request):
+            return _error_json(401, "A valid server key is required", "authentication_error")
+    return await handler(request)
+
+
+def _clean_id(value: Any, field: str, *, allow_colon: bool) -> str:
+    """Validate a portal ``user`` / ``session_id``: 1–128 printable characters."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"'{field}' is required")
+    text = value.strip()
+    if len(text) > MAX_ID_LENGTH:
+        raise ValueError(f"'{field}' must be at most {MAX_ID_LENGTH} characters")
+    if any(ch.isspace() or not ch.isprintable() for ch in text):
+        raise ValueError(f"'{field}' must not contain spaces or control characters")
+    if not allow_colon and ":" in text:
+        raise ValueError(f"'{field}' must not contain ':'")
+    return text
+
+
+def portal_identity(user: Any, session_id: Any) -> tuple[str, str, str]:
+    """``(session_key, billed_user, session_id)`` for a portal request.
+
+    The session key carries the user, so two users sending the same ``session_id``
+    never share a session. ``user`` may not contain ``:`` so keys cannot collide.
+    """
+    clean_user = _clean_id(user, "user", allow_colon=False)
+    if session_id is None or (isinstance(session_id, str) and not session_id.strip()):
+        clean_session = DEFAULT_PORTAL_SESSION_ID
+    else:
+        clean_session = _clean_id(session_id, "session_id", allow_colon=True)
+    return (
+        f"portal:{clean_user}:{clean_session}",
+        f"portal:{clean_user}",
+        clean_session,
+    )
 
 
 def _media_token_secret() -> bytes:
@@ -320,13 +374,16 @@ def _multipart_field_name(part: Any) -> str:
     return str(raw).strip().lower()
 
 
-async def _parse_multipart(request: web.Request) -> tuple[str, list[str], str | None, str | None]:
-    """Parse multipart/form-data. Returns (text, media_paths, session_id, model)."""
+async def _parse_multipart(
+    request: web.Request,
+) -> tuple[str, list[str], str | None, str | None, str | None]:
+    """Parse multipart/form-data. Returns (text, media_paths, session_id, model, user)."""
     media_dir = get_media_dir("api")
     reader = await request.multipart()
     text = ""
     session_id = None
     model = None
+    user = None
     media_paths: list[str] = []
 
     while True:
@@ -343,6 +400,8 @@ async def _parse_multipart(request: web.Request) -> tuple[str, list[str], str | 
             session_id = (await part.read()).decode("utf-8").strip()
         elif pname == "model":
             model = (await part.read()).decode("utf-8").strip()
+        elif pname == "user":
+            user = (await part.read()).decode("utf-8").strip()
         elif is_file_field:
             raw = await part.read()
             if len(raw) > MAX_FILE_SIZE:
@@ -365,7 +424,7 @@ async def _parse_multipart(request: web.Request) -> tuple[str, list[str], str | 
     if not text:
         text = "请分析上传的文件"
 
-    return text, media_paths, session_id, model
+    return text, media_paths, session_id, model, user
 
 
 # ---------------------------------------------------------------------------
@@ -374,7 +433,12 @@ async def _parse_multipart(request: web.Request) -> tuple[str, list[str], str | 
 
 
 async def handle_chat_completions(request: web.Request) -> web.Response:
-    """POST /v1/chat/completions — supports JSON and multipart/form-data."""
+    """POST /v1/chat/completions — supports JSON and multipart/form-data.
+
+    Called by the portal backend with the server key (checked by the middleware). The
+    body must carry ``user``; the session is ``portal:<user>:<session_id>`` and the
+    billed user ``portal:<user>``.
+    """
     content_type = request.content_type or ""
     if not isinstance(content_type, str):
         content_type = ""
@@ -387,7 +451,9 @@ async def handle_chat_completions(request: web.Request) -> web.Response:
     billing_user: str | None = None
     try:
         if content_type.startswith("multipart/"):
-            text, media_paths, session_id, requested_model = await _parse_multipart(request)
+            text, media_paths, session_id, requested_model, billing_user = (
+                await _parse_multipart(request)
+            )
             twilio_dir = get_media_dir("api")
             text, twilio_paths = await ingest_twilio_media_lines(text, twilio_dir)
             media_paths.extend(twilio_paths)
@@ -396,6 +462,8 @@ async def handle_chat_completions(request: web.Request) -> web.Response:
                 body = await request.json()
             except Exception:
                 return _error_json(400, "Invalid JSON body")
+            if not isinstance(body, dict):
+                return _error_json(400, "JSON body must be an object")
             stream = body.get("stream", False)
             requested_model = body.get("model")
             text, media_paths = _parse_json_content(body)
@@ -415,12 +483,18 @@ async def handle_chat_completions(request: web.Request) -> web.Response:
     if requested_model and requested_model != model_name:
         return _error_json(400, f"Only configured model '{model_name}' is available")
 
-    session_key = f"api:{session_id}" if session_id else API_SESSION_KEY
-    # The billed user is decided here, never taken from an unauthenticated body.
-    if _has_server_key(request) and isinstance(billing_user, str) and billing_user.strip():
-        billed = f"portal:{billing_user.strip()[:128]}"
-    else:
-        billed = "api:anonymous"
+    try:
+        session_key, billed, chat_id = portal_identity(billing_user, session_id)
+    except ValueError as e:
+        return _error_json(400, str(e))
+    try:
+        # Backstop only: the portal backend rate-limits its own users first.
+        if not await inbound_allowed(
+            billed, max_hits=PORTAL_RATE_LIMIT_MAX, window_s=PORTAL_RATE_LIMIT_WINDOW_S
+        ):
+            return _error_json(429, "Rate limit exceeded", "rate_limit_error")
+    except GuardUnavailableError:
+        return _error_json(503, "Service temporarily unavailable", err_type="server_error")
     # Scoped to this request's task; copied into the streaming _run() task below.
     billing.set_billing_context(billed, session_key)
 
@@ -466,7 +540,7 @@ async def handle_chat_completions(request: web.Request) -> web.Response:
                             media=media_paths if media_paths else None,
                             session_key=session_key,
                             channel="api",
-                            chat_id=API_CHAT_ID,
+                            chat_id=chat_id,
                             on_stream=_on_stream,
                             on_stream_end=_on_stream_end,
                         ),
@@ -514,7 +588,7 @@ async def handle_chat_completions(request: web.Request) -> web.Response:
                         media=media_paths if media_paths else None,
                         session_key=session_key,
                         channel="api",
-                        chat_id=API_CHAT_ID,
+                        chat_id=chat_id,
                     ),
                     timeout=timeout_s,
                 )
@@ -530,7 +604,7 @@ async def handle_chat_completions(request: web.Request) -> web.Response:
                             media=media_paths if media_paths else None,
                             session_key=session_key,
                             channel="api",
-                            chat_id=API_CHAT_ID,
+                            chat_id=chat_id,
                         ),
                         timeout=timeout_s,
                     )
@@ -599,10 +673,6 @@ async def handle_notify(request: web.Request) -> web.Response:
     """
     from viola import notify
 
-    if not get_settings().server_keys:
-        return _error_json(404, "Not found", "not_found")
-    if not _has_server_key(request):
-        return _error_json(401, "A valid server key is required", "authentication_error")
     try:
         body = await request.json()
     except Exception:
@@ -730,7 +800,10 @@ def create_app(
         model_name: Model name reported in responses.
         request_timeout: Per-request timeout in seconds.
     """
-    app = web.Application(client_max_size=20 * 1024 * 1024)  # 20MB for base64 images
+    app = web.Application(
+        client_max_size=20 * 1024 * 1024,  # 20MB for base64 images
+        middlewares=[_v1_auth_middleware],
+    )
     app["agent_loop"] = agent_loop
     app["model_name"] = model_name
     app["request_timeout"] = request_timeout

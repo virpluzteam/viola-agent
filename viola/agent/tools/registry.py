@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from viola.agent.profiles import active_tool_policy
 from viola.agent.tools.base import Tool
 
 
@@ -9,7 +10,9 @@ class ToolRegistry:
     """
     Registry for agent tools.
 
-    Allows dynamic registration and execution of tools.
+    Allows dynamic registration and execution of tools. When a channel profile's
+    :class:`~viola.agent.profiles.ToolPolicy` is active for the current turn, only the
+    tools it allows are listed and callable.
     """
 
     def __init__(self):
@@ -55,6 +58,18 @@ class ToolRegistry:
         Args:
             excluded_names: Omit these tool names from the definitions (provider-facing list).
         """
+        policy = active_tool_policy.get()
+        if policy is not None:
+            return [
+                schema
+                for schema in self._all_definitions(excluded_names)
+                if policy.allows(self._schema_name(schema))
+            ]
+        return self._all_definitions(excluded_names)
+
+    def _all_definitions(
+        self, excluded_names: frozenset[str] | None = None
+    ) -> list[dict[str, Any]]:
         if not excluded_names:
             if self._cached_definitions is not None:
                 return self._cached_definitions
@@ -93,9 +108,10 @@ class ToolRegistry:
             )
 
         tool = self._tools.get(name)
-        if not tool:
+        policy = active_tool_policy.get()
+        if not tool or (policy is not None and not policy.allows(name)):
             return None, params, (
-                f"Error: Tool '{name}' not found. Available: {', '.join(self.tool_names)}"
+                f"Error: Tool '{name}' not found. Available: {', '.join(self.available_names())}"
             )
 
         cast_params = tool.cast_params(params)
@@ -124,8 +140,15 @@ class ToolRegistry:
 
     @property
     def tool_names(self) -> list[str]:
-        """Get list of registered tool names."""
+        """Get list of registered tool names (all of them, whatever the active profile)."""
         return list(self._tools.keys())
+
+    def available_names(self) -> list[str]:
+        """Tool names the current turn may use (filtered by the active profile, if any)."""
+        policy = active_tool_policy.get()
+        if policy is None:
+            return list(self._tools.keys())
+        return [name for name in self._tools if policy.allows(name)]
 
     def __len__(self) -> int:
         return len(self._tools)

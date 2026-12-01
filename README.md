@@ -39,8 +39,15 @@ Routes:
   `MessageSid`s, rate-limits per sender, replies `202` and answers in the background
 - `GET /twilio/webhook` — plain-text probe
 - `POST /twilio/status` — optional Twilio status callback (acknowledged)
-- `POST /v1/chat/completions` — OpenAI-compatible API for server-to-server callers
-- `POST /v1/notify` — send a proactive WhatsApp message (server key only, see below)
+- `POST /v1/chat/completions` — OpenAI-compatible API for the portal backend: needs the
+  server key and a `user` in the body; the session is `portal:<user>:<session_id>`
+- `POST /v1/notify` — send a proactive WhatsApp message (see below)
+
+Every `/v1/*` route needs `Authorization: Bearer $VIOLA_API_SERVER_KEY` (`401` otherwise) and
+returns `404` when no server key is configured.
+
+Tools are off by default. Each channel profile (`whatsapp`, `portal`) gets only the tools
+listed for it in `config.json` → `profiles`; see [docs/phase5-channels.md](docs/phase5-channels.md).
 - `GET /health` — JSON health
 
 ## Proactive messages and templates

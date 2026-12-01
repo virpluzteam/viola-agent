@@ -326,6 +326,29 @@ class ToolsConfig(Base):
     ssrf_whitelist: list[str] = Field(default_factory=list)  # CIDR ranges to exempt from SSRF blocking (e.g. ["100.64.0.0/10"] for Tailscale)
 
 
+class ProfileConfig(Base):
+    """Tools one channel profile may use (phase 5). Nothing is on by default.
+
+    ``tools`` entries: exact tool names (``web_search``), globs (``web_*``, ``*``) and MCP
+    entries ``mcp:<server>:<tool glob>``. High-risk tools (see
+    :data:`viola.agent.profiles.HIGH_RISK_TOOLS`) are only enabled by their exact name, and
+    tools of a stdio MCP server only by an entry naming that server.
+    """
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+    tools: list[str] = Field(default_factory=list)
+
+
+class ProfilesConfig(Base):
+    """Channel profiles: ``whatsapp`` (Twilio) and ``portal`` (server-key API)."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+    whatsapp: ProfileConfig = Field(default_factory=ProfileConfig)
+    portal: ProfileConfig = Field(default_factory=ProfileConfig)
+
+
 class Config(BaseSettings):
     """Root configuration for viola."""
 
@@ -335,6 +358,7 @@ class Config(BaseSettings):
     api: ApiConfig = Field(default_factory=ApiConfig)
     gateway: GatewayConfig = Field(default_factory=GatewayConfig)
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
+    profiles: ProfilesConfig = Field(default_factory=ProfilesConfig)
     model_presets: dict[str, ModelPresetConfig] = Field(
         default_factory=dict,
         validation_alias=AliasChoices("modelPresets", "model_presets"),

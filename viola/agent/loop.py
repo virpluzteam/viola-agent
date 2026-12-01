@@ -55,6 +55,7 @@ from viola.utils.runtime import EMPTY_FINAL_RESPONSE_MESSAGE
 if TYPE_CHECKING:
     from viola.config.schema import (
         ChannelsConfig,
+        ProfilesConfig,
         ToolsConfig,
     )
     from viola.cron.service import CronService
@@ -242,7 +243,9 @@ class AgentLoop:
         model_preset: str | None = None,
         preset_snapshot_loader: preset_helpers.PresetSnapshotLoader | None = None,
         runtime_model_publisher: Callable[[str, str | None], None] | None = None,
+        profiles_config: ProfilesConfig | None = None,
     ):
+        from viola.agent.profiles import build_policies
         from viola.config.schema import ToolsConfig
 
         _tc = tools_config or ToolsConfig()
@@ -328,6 +331,8 @@ class AgentLoop:
         self._max_messages = max_messages if max_messages > 0 else 120
         self._running = False
         self._mcp_servers = mcp_servers or {}
+        # Per-profile tool policies (phase 5); applied per turn from the session key.
+        self.tool_policies = build_policies(profiles_config, self._mcp_servers)
         self._mcp_stacks: dict[str, AsyncExitStack] = {}
         self._mcp_connected = False
         self._mcp_connecting = False
@@ -452,6 +457,7 @@ class AgentLoop:
             model_preset=defaults.model_preset,
             provider_snapshot_loader=provider_snapshot_loader,
             preset_snapshot_loader=preset_snapshot_loader,
+            profiles_config=getattr(config, "profiles", None),
             **extra,
         )
 
@@ -1351,6 +1357,35 @@ class AgentLoop:
         )
 
     async def _process_message(
+        self,
+        msg: InboundMessage,
+        runtime: WorkspaceRuntime | None = None,
+        session_key: str | None = None,
+        on_progress: Callable[..., Awaitable[None]] | None = None,
+        on_stream: Callable[[str], Awaitable[None]] | None = None,
+        on_stream_end: Callable[..., Awaitable[None]] | None = None,
+        pending_queue: asyncio.Queue | None = None,
+    ) -> OutboundMessage | None:
+        """Process a single inbound message under its channel profile's tool policy."""
+        from viola.agent.profiles import active_tool_policy, profile_for_session_key
+
+        profile = profile_for_session_key(session_key or msg.session_key)
+        policy = self.tool_policies.get(profile) if profile else None
+        token = active_tool_policy.set(policy)
+        try:
+            return await self._process_message_in_profile(
+                msg,
+                runtime=runtime,
+                session_key=session_key,
+                on_progress=on_progress,
+                on_stream=on_stream,
+                on_stream_end=on_stream_end,
+                pending_queue=pending_queue,
+            )
+        finally:
+            active_tool_policy.reset(token)
+
+    async def _process_message_in_profile(
         self,
         msg: InboundMessage,
         runtime: WorkspaceRuntime | None = None,

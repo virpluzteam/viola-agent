@@ -1,0 +1,10 @@
+# gitleaks configuration: the default rules plus allowlists for known example values.
+# A value listed here is ignored wherever it appears, so examples can move freely.
+# Use .gitleaksignore instead for a one-off finding at a fixed commit and line.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Example idempotency key in docs and the OpenAPI examples"
+regexes = ['''^appt-123-reminder$''']

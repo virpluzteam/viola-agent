@@ -210,7 +210,8 @@ and the served routes disagree.
 ```
 
 CI (`.github/workflows/ci.yml`) runs ruff, pytest (Python 3.11–3.13, Linux and Windows),
-a gitleaks scan of the full history (false positives go in `.gitleaksignore`), a wheel
+a gitleaks scan of the full history (allowlist example values in `.gitleaks.toml`;
+one-off false positives go in `.gitleaksignore`), a wheel
 build and an image build with a smoke test (`.github/scripts/smoke-image.sh`).
 
 ### Releasing

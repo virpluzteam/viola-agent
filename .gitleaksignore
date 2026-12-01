@@ -1,7 +1,3 @@
-# False positives from `gitleaks git` (one fingerprint per line).
-# Don't quote the flagged values in these comments: gitleaks scans this file too.
-
-# README: the example idempotency key in the /v1/notify request body
-9e0e5f050d3dcddc2c240c23a6c0184cb4ba0cbf:README.md:generic-api-key:64
-# An earlier version of this file quoted that example value in a comment
-35b9b701e531ccb148b2d5dc22489ed87135a5c7:.gitleaksignore:generic-api-key:2
+# One-off false positives from `gitleaks git`, one fingerprint per line.
+# Known example values belong in the allowlist in .gitleaks.toml instead.
+# Don't quote flagged values in these comments: gitleaks scans this file too.

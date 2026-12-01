@@ -1,0 +1,536 @@
+# Generic WhatsApp Content Template examples for the EcoGreenGroup template.
+# Create via: poetry run python -m scripts.create_content_templates
+
+templates:
+  - template_id: welcome_message
+    category: UTILITY
+    description: Welcome message for new users
+    variables:
+      - { index: "1", name: app_name, sample_en: "Example App", sample_zh_HK: "示例應用" }
+      - { index: "2", name: user_name, sample_en: "Alex", sample_zh_HK: "Alex" }
+    locales:
+      en:
+        friendly_name: welcome_message_en
+        body: >-
+          Welcome to {{1}}, {{2}}.
+          Your account is ready. Thank you.
+      zh_HK:
+        friendly_name: welcome_message_zh_hk
+        body: >-
+          歡迎使用 {{1}}，{{2}}。
+          您的帳戶已準備就緒。謝謝。
+
+  - template_id: task_completed
+    category: UTILITY
+    description: Notify creator that a task was completed
+    variables:
+      - { index: "1", name: task_title, sample_en: "Review onboarding docs", sample_zh_HK: "Review onboarding docs" }
+      - { index: "2", name: completed_by, sample_en: "Alex", sample_zh_HK: "Alex" }
+    locales:
+      en:
+        friendly_name: task_completed_en
+        body: >-
+          Task {{1}} has been completed by {{2}}.
+          Thank you.
+      zh_HK:
+        friendly_name: task_completed_zh_hk
+        body: >-
+          任務 {{1}} 已由 {{2}} 完成。
+          謝謝。
+
+  - template_id: leave_supervisor_review
+    category: UTILITY
+    content_type: twilio/quick-reply
+    description: Direct supervisor reviews a leave request (agree / disagree)
+    variables:
+      - { index: "1", name: approver_name, sample_en: "Alex", sample_zh_HK: "陳大文" }
+      - { index: "2", name: worker_name, sample_en: "Bob", sample_zh_HK: "李小明" }
+      - { index: "3", name: leave_type, sample_en: "Annual Leave", sample_zh_HK: "年假" }
+      - { index: "4", name: date_range, sample_en: "2026-09-01 to 2026-09-03", sample_zh_HK: "2026-09-01 至 2026-09-03" }
+      - { index: "5", name: request_no, sample_en: "LR-2026-000017", sample_zh_HK: "LR-2026-000017" }
+    locales:
+      en:
+        friendly_name: leave_supervisor_review_en
+        body: >-
+          Hi {{1}}, employee {{2}} has submitted a leave request ({{3}}, {{4}}).
+          Request ID: {{5}}. Please tap a button below to respond. Thank you.
+        actions:
+          - { title: Agree, id: "leave.agree.{{5}}" }
+          - { title: Disagree, id: "leave.disagree.{{5}}" }
+      zh_HK:
+        friendly_name: leave_supervisor_review_zh_hk
+        body: >-
+          🚨 提提你：有請假申請
+          {{1}}，員工 {{2}} 已經交咗請假申請（{{3}}，{{4}}）。
+          申請編號 {{5}}。請撳下面嘅按鈕處理。多謝你嘅留意。
+        actions:
+          - { title: 同意, id: "leave.agree.{{5}}" }
+          - { title: 唔同意, id: "leave.disagree.{{5}}" }
+
+  - template_id: leave_manager_review
+    category: UTILITY
+    content_type: twilio/quick-reply
+    description: Department head or general manager reviews a leave request (approve / reject)
+    variables:
+      - { index: "1", name: approver_name, sample_en: "Alex", sample_zh_HK: "陳大文" }
+      - { index: "2", name: worker_name, sample_en: "Bob", sample_zh_HK: "李小明" }
+      - { index: "3", name: leave_type, sample_en: "Annual Leave", sample_zh_HK: "年假" }
+      - { index: "4", name: date_range, sample_en: "2026-09-01 to 2026-09-03", sample_zh_HK: "2026-09-01 至 2026-09-03" }
+      - { index: "5", name: request_no, sample_en: "LR-2026-000017", sample_zh_HK: "LR-2026-000017" }
+      - { index: "6", name: step_label, sample_en: "Department Head", sample_zh_HK: "部門主管" }
+    locales:
+      en:
+        friendly_name: leave_manager_review_en
+        body: >-
+          Hi {{1}}, employee {{2}} has submitted a leave request ({{3}}, {{4}}).
+          Request ID: {{5}}. You are reviewing as {{6}}. Please tap a button below. Thank you.
+        actions:
+          - { title: Approve, id: "leave.approve.{{5}}" }
+          - { title: Reject, id: "leave.reject.{{5}}" }
+      zh_HK:
+        friendly_name: leave_manager_review_zh_hk
+        body: >-
+          🚨 提提你：有請假要審批
+          {{1}}，員工 {{2}} 已經交咗請假申請（{{3}}，{{4}}）。
+          申請編號 {{5}}。而家輪到你以{{6}}身份審批，請撳下面嘅按鈕。多謝你嘅留意。
+        actions:
+          - { title: 批准, id: "leave.approve.{{5}}" }
+          - { title: 拒絕, id: "leave.reject.{{5}}" }
+
+  - template_id: leave_hr_review
+    category: UTILITY
+    content_type: twilio/quick-reply
+    description: HR verifies or refutes a leave request (initial record or finalize)
+    variables:
+      - { index: "1", name: approver_name, sample_en: "Alex", sample_zh_HK: "陳大文" }
+      - { index: "2", name: worker_name, sample_en: "Bob", sample_zh_HK: "李小明" }
+      - { index: "3", name: leave_type, sample_en: "Annual Leave", sample_zh_HK: "年假" }
+      - { index: "4", name: date_range, sample_en: "2026-09-01 to 2026-09-03", sample_zh_HK: "2026-09-01 至 2026-09-03" }
+      - { index: "5", name: request_no, sample_en: "LR-2026-000017", sample_zh_HK: "LR-2026-000017" }
+      - { index: "6", name: step_label, sample_en: "HR Initial Record", sample_zh_HK: "HR 初錄" }
+    locales:
+      en:
+        friendly_name: leave_hr_review_en
+        body: >-
+          Hi {{1}}, employee {{2}} has submitted a leave request ({{3}}, {{4}}).
+          Request ID: {{5}}. Action required for {{6}}. Please tap a button below. Thank you.
+        actions:
+          - { title: Verify, id: "leave.verify.{{5}}" }
+          - { title: Refute, id: "leave.refute.{{5}}" }
+      zh_HK:
+        friendly_name: leave_hr_review_zh_hk
+        body: >-
+          🚨 提提你：有請假要核實
+          {{1}}，員工 {{2}} 已經交咗請假申請（{{3}}，{{4}}）。
+          申請編號 {{5}}。而家輪到{{6}}，請撳下面嘅按鈕核實或駁回。多謝你嘅留意。
+        actions:
+          - { title: 核實, id: "leave.verify.{{5}}" }
+          - { title: 駁回, id: "leave.refute.{{5}}" }
+
+  - template_id: leave_request_approved
+    category: UTILITY
+    description: Notify worker that their leave request was approved
+    variables:
+      - { index: "1", name: worker_name, sample_en: "Bob", sample_zh_HK: "李小明" }
+      - { index: "2", name: leave_type, sample_en: "Annual Leave", sample_zh_HK: "年假" }
+      - { index: "3", name: date_range, sample_en: "2026-09-01 to 2026-09-03", sample_zh_HK: "2026-09-01 至 2026-09-03" }
+    locales:
+      en:
+        friendly_name: leave_request_approved_en
+        body: >-
+          Hi {{1}}, your leave request ({{2}}, {{3}}) has been approved. Thank you.
+      zh_HK:
+        friendly_name: leave_request_approved_zh_hk_v2
+        body: >-
+          你好 {{1}}，你嘅請假申請（{{2}}，{{3}}）已經批核。多謝。
+
+  - template_id: leave_request_rejected
+    category: UTILITY
+    description: Notify worker that their leave request was rejected
+    variables:
+      - { index: "1", name: worker_name, sample_en: "Bob", sample_zh_HK: "李小明" }
+      - { index: "2", name: leave_type, sample_en: "Annual Leave", sample_zh_HK: "年假" }
+      - { index: "3", name: date_range, sample_en: "2026-09-01 to 2026-09-03", sample_zh_HK: "2026-09-01 至 2026-09-03" }
+    locales:
+      en:
+        friendly_name: leave_request_rejected_en
+        body: >-
+          Hi {{1}}, your leave request ({{2}}, {{3}}) has not been approved.
+          Please contact HR if you have questions. Thank you.
+      zh_HK:
+        friendly_name: leave_request_rejected_zh_hk_v2
+        body: >-
+          你好 {{1}}，你嘅請假申請（{{2}}，{{3}}）未獲批核。如有疑問請聯絡人事部。多謝。
+
+  - template_id: weather_t8_issued
+    category: UTILITY
+    description: All-hands notice that a T8-class signal (Black Rain or typhoon T8+) is in force
+    variables:
+      - { index: "1", name: signal_label, sample_en: "Black Rainstorm Warning", sample_zh_HK: "黑色暴雨警告" }
+      - { index: "2", name: instruction, sample_en: "Do not return to the office temporarily.", sample_zh_HK: "暫時不用返回辦公室。" }
+    locales:
+      en:
+        friendly_name: weather_t8_issued_en
+        body: >-
+          Weather alert: {{1}} is now in force. {{2}} Please stay safe.
+      zh_HK:
+        friendly_name: weather_t8_issued_zh_hk
+        body: >-
+          天氣警告：{{1}}已經生效。{{2}}請注意安全。
+
+  - template_id: weather_t8_cancelled
+    category: UTILITY
+    description: All-hands notice that T8-class signals have been cancelled or downgraded
+    variables:
+      - { index: "1", name: signal_label, sample_en: "Black Rainstorm Warning", sample_zh_HK: "黑色暴雨警告" }
+      - { index: "2", name: instruction, sample_en: "Please return to work by 11:00.", sample_zh_HK: "請於 11:00 前返回工作崗位。" }
+    locales:
+      en:
+        friendly_name: weather_t8_cancelled_en
+        body: >-
+          Weather update: {{1}} is no longer in force. {{2}} Please stay safe.
+      zh_HK:
+        friendly_name: weather_t8_cancelled_zh_hk
+        body: >-
+          天氣更新：{{1}}已經解除。{{2}}請注意安全。
+
+  - template_id: weather_t8_kind_escalated
+    category: UTILITY
+    description: All-hands notice that typhoon T8+ is now in force while Black Rain remains
+    variables:
+      - { index: "1", name: instruction, sample_en: "Typhoon Signal No. 8 is now in force. Wait for group dismissal instructions.", sample_zh_HK: "八號颱風信號已經生效。請等候集團下班安排。" }
+    locales:
+      en:
+        friendly_name: weather_t8_kind_escalated_en
+        body: >-
+          Weather update: {{1}} Please stay safe.
+      zh_HK:
+        friendly_name: weather_t8_kind_escalated_zh_hk
+        body: >-
+          天氣更新：{{1}}請注意安全。
+
+  - template_id: weather_t8_kind_deescalated
+    category: UTILITY
+    description: All-hands notice that typhoon T8+ dropped while Black Rain remains
+    variables:
+      - { index: "1", name: instruction, sample_en: "Typhoon Signal No. 8 has been cancelled. Black Rain remains in force. Office work as usual.", sample_zh_HK: "八號颱風信號已經取消，黑色暴雨仍然生效。辦公室如常上班。" }
+    locales:
+      en:
+        friendly_name: weather_t8_kind_deescalated_en
+        body: >-
+          Weather update: {{1}} Please stay safe.
+      zh_HK:
+        friendly_name: weather_t8_kind_deescalated_zh_hk
+        body: >-
+          天氣更新：{{1}}請注意安全。
+
+  - template_id: weather_t8_carryover
+    category: UTILITY
+    description: Morning reminder that a T8-class signal issued overnight is still in force
+    variables:
+      - { index: "1", name: signal_label, sample_en: "Typhoon Signal No. 8", sample_zh_HK: "八號颱風信號" }
+      - { index: "2", name: instruction, sample_en: "Do not return to the office temporarily.", sample_zh_HK: "暫時不用返回辦公室。" }
+    locales:
+      en:
+        friendly_name: weather_t8_carryover_en
+        body: >-
+          Weather reminder: {{1}} is still in force. {{2}} Please stay safe.
+      zh_HK:
+        friendly_name: weather_t8_carryover_zh_hk
+        body: >-
+          天氣提示：{{1}}仍然生效。{{2}}請注意安全。
+
+  - template_id: weather_hr_action_required
+    category: UTILITY
+    description: Prompt HR to confirm early dismissal when typhoon T8+ is issued during work hours
+    variables:
+      - { index: "1", name: signal_label, sample_en: "Typhoon Signal No. 8", sample_zh_HK: "八號颱風信號" }
+    locales:
+      en:
+        friendly_name: weather_hr_action_required_en
+        body: >-
+          Weather notice: {{1}} was issued during work hours. Please confirm early dismissal in the HR portal.
+      zh_HK:
+        friendly_name: weather_hr_action_required_zh_hk
+        body: >-
+          天氣通知：{{1}}喺上班期間發出。請到人力資源系統確認提早下班安排。
+
+  - template_id: weather_outdoor_resume_required
+    category: UTILITY
+    description: Prompt HR or site managers that outdoor work is waiting for a weather-permits confirmation
+    variables:
+      - { index: "1", name: signal_label, sample_en: "Black Rainstorm Warning", sample_zh_HK: "黑色暴雨警告" }
+    locales:
+      en:
+        friendly_name: weather_outdoor_resume_required_en
+        body: >-
+          Weather update: {{1}} is no longer in force. Confirm that weather permits before resuming outdoor work.
+      zh_HK:
+        friendly_name: weather_outdoor_resume_required_zh_hk
+        body: >-
+          天氣更新：{{1}}已經解除。戶外工作請確認天氣情況許可後先恢復。
+
+  - template_id: weather_cannot_return
+    category: UTILITY
+    description: Notify supervisor and HR that an employee cannot return due to extreme conditions
+    variables:
+      - { index: "1", name: worker_name, sample_en: "Bob", sample_zh_HK: "李小明" }
+      - { index: "2", name: reason, sample_en: "Public transport seriously disrupted", sample_zh_HK: "公共交通嚴重受阻" }
+    locales:
+      en:
+        friendly_name: weather_cannot_return_en
+        body: >-
+          Attendance notice: {{1}} cannot return to work due to extreme conditions: {{2}}. Please follow up.
+      zh_HK:
+        friendly_name: weather_cannot_return_zh_hk
+        body: >-
+          出勤通知：{{1}}因極端情況未能返回工作崗位：{{2}}。請跟進。
+
+  - template_id: weather_feed_stale
+    category: UTILITY
+    description: Alert HR that the HKO weather feed is stale
+    variables:
+      - { index: "1", name: last_success, sample_en: "2026-09-01 11:00 HKT", sample_zh_HK: "2026-09-01 11:00" }
+    locales:
+      en:
+        friendly_name: weather_feed_stale_en
+        body: >-
+          The Hong Kong Observatory feed is stale since {{1}}. Last known work arrangement is retained.
+      zh_HK:
+        friendly_name: weather_feed_stale_zh_hk
+        body: >-
+          天文台資料自 {{1}} 起未能更新。系統保留最後已知的工作安排。
+
+
+  - template_id: compliance_hours_alert
+    category: UTILITY
+    description: Tell HR and project managers that a self-employed worker's rolling 28-day hours crossed a 468 control line
+    variables:
+      - { index: "1", name: worker_name, sample_en: "Chan Tai Man", sample_zh_HK: "陳大文" }
+      - { index: "2", name: worker_no, sample_en: "S-0012", sample_zh_HK: "S-0012" }
+      - { index: "3", name: rolling_hours, sample_en: "60.5", sample_zh_HK: "60.5" }
+      - { index: "4", name: status_label, sample_en: "warning line reached", sample_zh_HK: "已達預警線" }
+    locales:
+      en:
+        friendly_name: compliance_hours_alert_en
+        body: >-
+          Working-hours notice: {{1}} ({{2}}) has worked {{3}} hours in the last 28 days ({{4}}). Please review the roster in the HR portal.
+      zh_HK:
+        friendly_name: compliance_hours_alert_zh_hk
+        body: >-
+          工時通知：{{1}}（{{2}}）過去 28 日累計工時 {{3}} 小時（{{4}}）。請到人力資源系統檢查排班。
+
+  - template_id: compliance_tenure_alert
+    category: UTILITY
+    description: Warn HR that a worker recorded as under a continuous contract is approaching a service milestone
+    variables:
+      - { index: "1", name: worker_name, sample_en: "Chan Tai Man", sample_zh_HK: "陳大文" }
+      - { index: "2", name: worker_no, sample_en: "S-0012", sample_zh_HK: "S-0012" }
+      - { index: "3", name: milestone_label, sample_en: "2 years (severance)", sample_zh_HK: "2 年（遣散費）" }
+      - { index: "4", name: milestone_date, sample_en: "2028-03-01", sample_zh_HK: "2028-03-01" }
+    locales:
+      en:
+        friendly_name: compliance_tenure_alert_en
+        body: >-
+          Service notice: {{1}} ({{2}}) reaches {{3}} of continuous service on {{4}}. Please review in the HR portal.
+      zh_HK:
+        friendly_name: compliance_tenure_alert_zh_hk
+        body: >-
+          年資通知：{{1}}（{{2}}）將於 {{4}} 達到連續受僱 {{3}}。請到人力資源系統跟進。
+
+  - template_id: compliance_mpf_enrolment_due
+    category: UTILITY
+    description: Remind HR to enrol a full-time employee in MPF before the deadline
+    variables:
+      - { index: "1", name: worker_name, sample_en: "Chan Tai Man", sample_zh_HK: "陳大文" }
+      - { index: "2", name: worker_no, sample_en: "E-0031", sample_zh_HK: "E-0031" }
+      - { index: "3", name: deadline, sample_en: "2026-12-01", sample_zh_HK: "2026-12-01" }
+    locales:
+      en:
+        friendly_name: compliance_mpf_enrolment_due_en
+        body: >-
+          MPF reminder: {{1}} ({{2}}) must be enrolled in MPF by {{3}}. Please mark the enrolment in the HR portal once done.
+      zh_HK:
+        friendly_name: compliance_mpf_enrolment_due_zh_hk
+        body: >-
+          強積金提醒：{{1}}（{{2}}）須於 {{3}} 前登記強積金。完成後請到人力資源系統標記。
+
+  - template_id: credential_expiring
+    category: UTILITY
+    description: Tell a worker a site credential is about to expire
+    variables:
+      - { index: "1", name: worker_name, sample_en: "Alex", sample_zh_HK: "陳大文" }
+      - { index: "2", name: credential, sample_en: "Green Card", sample_zh_HK: "平安卡" }
+      - { index: "3", name: expiry_date, sample_en: "2026-12-31", sample_zh_HK: "2026-12-31" }
+      - { index: "4", name: days_left, sample_en: "30", sample_zh_HK: "30" }
+    locales:
+      en:
+        friendly_name: credential_expiring_en
+        body: >-
+          Hi {{1}}, your {{2}} expires on {{3}} ({{4}} days left).
+          Please renew it and give HR a copy. You cannot work on site once it has expired.
+      zh_HK:
+        friendly_name: credential_expiring_zh_hk_v2
+        body: >-
+          你好 {{1}}，你的{{2}}將於 {{3}} 到期（尚餘 {{4}} 日）。
+          請盡快續期並將副本交予人事部。證件失效後將不獲安排到工地工作。
+
+  - template_id: credential_expired
+    category: UTILITY
+    description: Tell a worker a site credential has expired
+    variables:
+      - { index: "1", name: worker_name, sample_en: "Alex", sample_zh_HK: "陳大文" }
+      - { index: "2", name: credential, sample_en: "Green Card", sample_zh_HK: "平安卡" }
+      - { index: "3", name: expiry_date, sample_en: "2026-12-31", sample_zh_HK: "2026-12-31" }
+    locales:
+      en:
+        friendly_name: credential_expired_en
+        body: >-
+          Hi {{1}}, your {{2}} expired on {{3}}.
+          You cannot be assigned to or clock in at a site until HR has your renewed certificate.
+      zh_HK:
+        friendly_name: credential_expired_zh_hk_v2
+        body: >-
+          你好 {{1}}，你的{{2}}已於 {{3}} 到期。
+          在人事部收到續期證件前，你不能被派往工地，亦不能在工地打卡上班。
+
+  - template_id: credential_expiring_hr
+    category: UTILITY
+    description: Tell HR a worker's site credential is about to expire
+    variables:
+      - { index: "1", name: worker_name, sample_en: "Alex", sample_zh_HK: "陳大文" }
+      - { index: "2", name: worker_no, sample_en: "E-00001", sample_zh_HK: "E-00001" }
+      - { index: "3", name: credential, sample_en: "Green Card", sample_zh_HK: "平安卡" }
+      - { index: "4", name: expiry_date, sample_en: "2026-12-31", sample_zh_HK: "2026-12-31" }
+      - { index: "5", name: days_left, sample_en: "30", sample_zh_HK: "30" }
+    locales:
+      en:
+        friendly_name: credential_expiring_hr_en_v2
+        body: >-
+          Certificate expiry reminder for HR: the {{3}} held by {{1}} (worker number {{2}})
+          expires on {{4}}, which is {{5}} days from now. Please ask the worker to renew it and
+          send you a copy, because they cannot work on site once it has expired.
+      zh_HK:
+        friendly_name: credential_expiring_hr_zh_hk_v2
+        body: >-
+          證件到期提示：{{1}}（員工編號 {{2}}）持有的{{3}}將於 {{4}} 到期，距今尚餘 {{5}} 日。
+          請提醒該員工盡快續期並將副本交予人事部；證件失效後，該員工將不獲安排到工地工作，亦不能在工地打卡上班。
+
+  - template_id: credential_expired_hr
+    category: UTILITY
+    description: Tell HR and project managers a worker's site credential has expired and site work is blocked
+    variables:
+      - { index: "1", name: worker_name, sample_en: "Alex", sample_zh_HK: "陳大文" }
+      - { index: "2", name: worker_no, sample_en: "E-00001", sample_zh_HK: "E-00001" }
+      - { index: "3", name: credential, sample_en: "Green Card", sample_zh_HK: "平安卡" }
+      - { index: "4", name: expiry_date, sample_en: "2026-12-31", sample_zh_HK: "2026-12-31" }
+    locales:
+      en:
+        friendly_name: credential_expired_hr_en
+        body: >-
+          Credential expired: {{3}} held by {{1}} ({{2}}) expired on {{4}}.
+          The worker can no longer be assigned to or clock in at a site.
+      zh_HK:
+        friendly_name: credential_expired_hr_zh_hk
+        body: >-
+          證件已失效：{{1}}（{{2}}）的{{3}}已於 {{4}} 到期。
+          該員工已不能被派往工地或在工地打卡上班。
+
+  - template_id: login_code
+    category: AUTHENTICATION
+    content_type: whatsapp/authentication
+    description: One-time code for signing in by phone (workers created without a password)
+    variables:
+      - { index: "1", name: code, sample_en: "123456", sample_zh_HK: "123456" }
+    locales:
+      en:
+        friendly_name: login_code_en
+        copy_code_text: Copy code
+        code_expiration_minutes: 5
+        body: >-
+          Your verification code is {{1}}. For your security, do not share this code.
+      zh_HK:
+        friendly_name: login_code_zh_hk
+        copy_code_text: 複製驗證碼
+        code_expiration_minutes: 5
+        body: >-
+          你的驗證碼是 {{1}}。為保障安全，請勿與他人分享此驗證碼。
+
+  - template_id: salary_attendance_ready
+    category: UTILITY
+    description: Tell payroll staff that last month's clock records are ready to reconcile
+    variables:
+      - { index: "1", name: period, sample_en: "2026-10", sample_zh_HK: "2026-10" }
+      - { index: "2", name: due_on, sample_en: "2026-11-07", sample_zh_HK: "2026-11-07" }
+    locales:
+      en:
+        friendly_name: salary_attendance_ready_en
+        body: >-
+          The system clock records for {{1}} have been generated in the salary module.
+          Please finish approval and payment by {{2}} after uploading the management-office clock record and checking the payroll.
+      zh_HK:
+        friendly_name: salary_attendance_ready_zh_hk
+        body: >-
+          系統已生成 {{1}} 的打卡記錄，可在計糧模組查看。
+          請於 {{2}} 前上傳管理處的手動打卡記錄、核對糧單，並完成批核及出糧。
+
+  - template_id: salary_approval_pending
+    category: UTILITY
+    description: Ask the next payroll approver to review a submitted run
+    variables:
+      - { index: "1", name: period, sample_en: "2026-10", sample_zh_HK: "2026-10" }
+      - { index: "2", name: step, sample_en: "Supervisor", sample_zh_HK: "主管" }
+      - { index: "3", name: due_on, sample_en: "2026-11-07", sample_zh_HK: "2026-11-07" }
+    locales:
+      en:
+        friendly_name: salary_approval_pending_en
+        body: >-
+          Payroll for {{1}} is waiting for {{2}} approval.
+          Please finish the approval by {{3}} in the salary module.
+      zh_HK:
+        friendly_name: salary_approval_pending_zh_hk
+        body: >-
+          糧單（{{1}}）正等候{{2}}批核。
+          請於 {{3}} 前在計糧模組完成批核。
+
+  - template_id: salary_ready_to_pay
+    category: UTILITY
+    description: Tell accounts that a payroll is approved and ready to pay
+    variables:
+      - { index: "1", name: period, sample_en: "2026-10", sample_zh_HK: "2026-10" }
+      - { index: "2", name: due_on, sample_en: "2026-11-07", sample_zh_HK: "2026-11-07" }
+    locales:
+      en:
+        friendly_name: salary_ready_to_pay_en
+        body: >-
+          Payroll for {{1}} is approved.
+          Please arrange payment by {{2}} in the salary module.
+      zh_HK:
+        friendly_name: salary_ready_to_pay_zh_hk
+        body: >-
+          糧單（{{1}}）已批核。
+          請於 {{2}} 前在計糧模組安排出糧。
+
+  - template_id: attendance_recorded
+    category: UTILITY
+    description: Confirm to a worker that a clock in/out made from a WhatsApp link was recorded
+    variables:
+      - { index: "1", name: event, sample_en: "Clock in", sample_zh_HK: "上班打卡" }
+      - { index: "2", name: recorded_at, sample_en: "2026-11-16 10:00 HKT", sample_zh_HK: "2026-11-16 10:00 HKT" }
+      - { index: "3", name: work_site, sample_en: "Office", sample_zh_HK: "辦公室" }
+      - { index: "4", name: address, sample_en: "Technology Plaza, King's Road, Hong Kong", sample_zh_HK: "香港英皇道科技廣場" }
+    locales:
+      en:
+        friendly_name: attendance_recorded_en
+        body: |-
+          ✅ Attendance recorded — {{1}}
+          Time: {{2}}
+          Worksite: {{3}}
+          Address: {{4}}
+      zh_HK:
+        friendly_name: attendance_recorded_zh_hk
+        body: |-
+          ✅ 已記錄出勤 — {{1}}
+          時間：{{2}}
+          工作地點：{{3}}
+          地址：{{4}}

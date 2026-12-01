@@ -1,0 +1,257 @@
+# Viola Agent — 通用化与发布计划（第一版发布）
+
+> 状态：计划阶段，尚未实施
+> 日期：2026-12-01（根据两轮评审意见修订）
+>
+> 相关文档：
+> - 阶段 5 详细设计：[docs/phase5-channels.md](docs/phase5-channels.md)
+> - 官网聊天（下一版，不在本计划内）：[PLAN-webchat.md](PLAN-webchat.md)
+
+## 目标
+
+把 viola-agent 做成**任何公司都能自己部署的 WhatsApp AI agent**。部署方只需要填三组信息：
+
+1. **Twilio**：WhatsApp 收发消息
+2. **LLM**：OpenRouter 或 UniAPI 的 key
+3. **Billing**：把 token 用量记录到计费服务（可选，不填就不计费）
+
+本次发布的用户入口只有两个：**WhatsApp**（经 Twilio）和 **portal**（由 portal 后端代为调用）。
+
+## 已确定的决策
+
+| 问题 | 决策 |
+|---|---|
+| 部署模式 | **每家公司自己部署，一个部署只服务一个租户**（以后可以在外面再包一层做成多租户 SaaS） |
+| 打包方式 | **Docker 为主**（给普通用户），**pip 为辅**（给开发者）。两者读同一种 `.env` 格式，部署方二选一。`.env` 由部署方在自己的机器上填写，不会放进包里 |
+| 目录结构 | 开源仓库的根目录 = 现在 `agentic-ai/viola-agent/` 里的内容（用 `git mv` 搬上来）。根目录现有的 `main.py`、`Dockerfile` 等是旧副本，删除；根目录的 `PLAN.md`、`PLAN-webchat.md`、`docs/` 保留。**阶段 0 之后的路径都相对于这个新的根目录** |
+| 进程模型 | **agent 单进程**：把 `main.py` 里的 Twilio webhook 并进 `viola serve`（aiohttp），一个端口对外提供 `/twilio/webhook`、`/v1/*`、`/health`。不再需要 FastAPI。`viola gateway` 留在代码里给其他渠道用，不属于这个部署 |
+| 容器运行方式 | 容器启动命令是 `viola serve`；监听 `0.0.0.0`（现在 `api.host` 默认是 `127.0.0.1`，Twilio 会访问不到）；`api.background_tasks=true`，这样定时任务和 `notify.send` 才会运行（Dream、Heartbeat 仍由各自的开关控制，默认关闭） |
+| 信任路径 | agent 只有两条路径：**Twilio 签名**（WhatsApp）和 **`VIOLA_API_SERVER_KEY`**（服务端到服务端，portal 后端走这条）。agent 不处理 JWT；浏览器里永远不放 server key |
+| 身份前缀 | session 和计费 user 一律由服务端决定，并带渠道前缀，避免不同渠道的 id 冲突：WhatsApp `wa:<E.164>`；portal session `portal:<user>:<session_id>`，计费 user `portal:<user>` |
+| 工具权限 | **默认关闭**：新增的工具不属于任何 profile。每个 profile 只有少量安全的默认工具（`whatsapp`：`knowledge_search`、`leave_contact`；`portal`：`knowledge_search`），其他工具都要在 `config.json` 里明确列出 |
+| Redis | **生产环境必须有**：`APP_ENV=production` 且没有 `REDIS_URL` 时启动直接失败；运行中 Redis 报错时，限流和定时任务锁**拒绝**而不是放行。本地开发可以不用 Redis，自动改用内存实现，并打印警告 |
+| 配置分工 | `.env` 只放 **secret、部署相关的值、功能开关**；agent 的**行为配置**（system prompt、回复语言、转写语言、知识库、MCP、profile 工具列表）放在 `config.json`。两者冲突时环境变量优先 |
+| 持久化数据 | 全部放在 `$VIOLA_DATA_DIR`（Docker 中为 `/data` volume）：`config.json`、`workspace/`（包括聊天记录）、`knowledge/`、媒体、日志、SQLite（计费 outbox、通知幂等、联系方式）、ContentSid 映射 |
+| 业务代码（EcoGreenGroup HR） | **直接删除**，删除前先存档到私有的 legacy 分支和 tag |
+| Node bridge（Baileys） | 不放进默认镜像；只作为实验功能保留，默认关闭。WhatsApp 统一走 Twilio 官方 API |
+| notification-service | **不单独建服务**，并进 agent，做成 `viola/notify/` 模块 |
+| platform-contracts | **删除**，模板目录移进 agent；对外的接口契约用自动生成的 OpenAPI 文档 |
+| Dream / Heartbeat | 做成开关，**默认关闭**（它们会在后台消耗 token，而且算进用户账单） |
+| 主动消息 | 24 小时窗口内发普通文字；窗口外发 Meta 审核过的模板；窗口外又没有已审核的模板时，不发送并记录原因。定时任务和 heartbeat 也遵守同一规则 |
+| 官网聊天 | **不在本次发布内**，也不会放进 agent。见 [PLAN-webchat.md](PLAN-webchat.md) |
+
+## 架构概览
+
+```
+一个部署 = 一家公司 = 一个 compose 项目
+
+                                   ┌──────────── agent 进程（viola serve，监听 0.0.0.0）─────────────────┐
+WhatsApp 用户 ──Twilio──────────▶ │ /twilio/webhook   验签 → 去重 → 限流 → 先返回 202 → 后台回复           │──▶ LLM（OpenRouter / UniAPI）
+Portal 后端（server key）────────▶ │ /v1/chat/completions（portal profile，user 由后端传入）               │──▶ Billing 服务
+                                   │ /v1/notify ──▶ viola/notify                                            │──▶ Twilio
+                                   │ 工具、MCP、记忆、定时任务；可选 Dream / Heartbeat                      │
+                                   └──────────────────────────────┬─────────────────────────────────────────┘
+                                                                  ├── Redis（去重、session 锁、定时任务锁、24 小时窗口、限流）
+                                                                  └── /data volume（config.json、workspace、knowledge、SQLite、ContentSid 映射）
+```
+
+### 渠道 profile（详见 [docs/phase5-channels.md](docs/phase5-channels.md)）
+
+| Profile | 用户身份 | 默认工具 | 其他工具 |
+|---|---|---|---|
+| `whatsapp` | 验签后的发送方手机号 → `wa:<E.164>` | `knowledge_search`、`leave_contact` | 在 `config.json` 里明确列出才开启 |
+| `portal` | portal 后端传入的 user（请求已通过 server key 认证） | `knowledge_search` | 同上 |
+
+## 配置分工
+
+| 放在哪里 | 内容 |
+|---|---|
+| `.env` | Twilio、LLM、Billing 的 key；`REDIS_URL`；`VIOLA_DATA_DIR`；`VIOLA_API_SERVER_KEY`；`PUBLIC_BASE_URL`；功能开关；`APP_ENV` |
+| `$VIOLA_DATA_DIR/config.json` | system prompt 和人设（SOUL）、默认回复语言、语音转写语言、MCP servers、每个 profile 的工具列表、模型参数、Dream / Heartbeat 的间隔等细节。workspace 默认是 `$VIOLA_DATA_DIR/workspace` |
+
+`viola onboard` 负责生成这两个文件（见阶段 6）。
+
+## `.env` 目标格式
+
+```bash
+APP_ENV=production             # production | development
+
+# --- Twilio ---
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+TWILIO_SERVICE_SID=            # Messaging Service（MG...），可选
+TWILIO_WHATSAPP_NUMBER=whatsapp:+1xxxxxxxxxx
+PUBLIC_BASE_URL=               # 对外的 https 地址，用来校验 Twilio 签名
+
+# --- LLM ---
+LLM_PROVIDER=openrouter        # openrouter | uniapi
+LLM_API_KEY=
+LLM_API_KEY_ID=                # 计费服务里登记的 provider key id
+LLM_API_BASE=https://openrouter.ai/api/v1
+LLM_MODEL_DEFAULT=
+LLM_MODEL_TRANSCRIPTION=
+
+# --- Billing（可选：任意一项为空就关闭计费）---
+BILLING_SERVICE_URL=
+BILLING_SERVICE_TOKEN=
+BILLING_TENANT_ID=
+BILLING_CONSUMER=
+
+# --- 基础设施 ---
+REDIS_URL=redis://redis:6379/0 # production 必填
+VIOLA_DATA_DIR=/data           # config.json、workspace 等都在这里
+
+# --- 服务端到服务端 ---
+VIOLA_API_SERVER_KEY=          # 给 portal 后端用，不能放进浏览器；为空时 /v1/* 全部关闭
+VIOLA_API_SERVER_KEY_PREVIOUS= # 轮换 key 时临时保留旧 key，可选
+
+# --- 功能开关（默认全部关闭）---
+VIOLA_DREAM_ENABLED=false
+VIOLA_HEARTBEAT_ENABLED=false
+VIOLA_WHATSAPP_BRIDGE_ENABLED=false   # 实验功能
+```
+
+为了兼容旧配置，`OPENROUTER_API_KEY`、`OPENROUTER_API_KEY_ID`、`OPENROUTER_API_BASE` 继续作为别名读取。
+
+---
+
+## 阶段
+
+### 阶段 0：留档与仓库清理
+
+每一步单独一个 commit。**本阶段搬目录之前，路径仍然是旧路径**（带 `agentic-ai/viola-agent/` 前缀）。
+
+- [ ] 把未提交的 `agentic-ai/viola-agent/viola/billing.py`、`agentic-ai/viola-agent/viola/providers/base.py` 改动单独 commit 到 `main`（这是新方向，要保留）
+- [ ] 把以后要用的文件先复制到 `main`（放在临时位置，阶段 4 再移进 `viola/notify/`）：
+  - [ ] `platform-contracts/whatsapp_templates.yaml`
+  - [ ] `notification-service/scripts/create_content_templates.py`
+- [ ] 新建 `egg-hr-legacy` 分支，把未提交的 `packages/`、`platform-contracts/`、`notification-service/` commit 到这个分支，再打 tag `egg-hr-legacy`。切回 `main` 时这些目录会自动消失，但内容不会丢失。**这个分支和 tag 只能推送到私有 remote**
+- [ ] 单独一个 commit：从 git 中移除 `agentic-ai/viola-agent/bridge/node_modules/`（约 1800 个文件）；在 `agentic-ai/viola-agent/.gitignore` 里加上 `node_modules/`（现在只忽略了 `webui/node_modules/`）
+- [ ] 删除 `agentic-ai/mcp/`（`hr-service/`、`identity-service/`）。**必须在 `git mv` 之前做**，否则搬完之后没有步骤负责这个目录
+- [ ] 删除根目录所有**被 git 跟踪的旧副本**。下面每一项在 `agentic-ai/viola-agent/` 里都有同名文件，不先删的话 `git mv` 会因为目标已存在而失败：
+  - [ ] 文件：`main.py`、`Dockerfile`、`pyproject.toml`、`entrypoint.sh`、`CLAUDE.md`、`README.md`、`LICENSE`、`COMMUNICATION.md`、`.dockerignore`、`.gitattributes`、`.gitignore`
+  - [ ] 目录：`.agent/`、`.github/`（根目录和包里的 `ci.yml` 内容不同，**保留包里的那份**，让它成为整个仓库的 CI，阶段 7 要用）
+  - [ ] `LICENSE`：两份内容相同，保留包里的那份
+  - [ ] 保留：`PLAN.md`、`PLAN-webchat.md`、`docs/`、`infra/`（下面单独处理）
+  - [ ] 核对方法：`git ls-files --directory -- . ':!agentic-ai' ':!infra' ':!docs' ':!PLAN*.md'` 结果为空
+- [ ] `git mv` 把 `agentic-ai/viola-agent/` 下被跟踪的内容搬到根目录，删除空的 `agentic-ai/`
+- [ ] 删除 `infra/deployment/` 里属于旧平台的内容（Mongo、HKID、HKO 天气、薪资库、多服务 compose）
+- [ ] 确认根目录没有遗留：`git ls-files` 里只剩新根目录应有的内容。以下是本机的本地文件，**不提交**，也不算遗留：`venv/`、`.venv/`、`__pycache__/`、`.pytest_cache/`、`.ruff_cache/`，以及切回 `main` 后 `packages/`、`notification-service/` 可能剩下的 `__pycache__`（可以直接删掉）。确认新的 `.gitignore` 忽略了 `venv/`、`.venv/`、`__pycache__/`
+- [ ] **在任何公开推送之前**，用 gitleaks 或 trufflehog 扫描整个 git 历史。发现 secret 的话：轮换这个 secret，然后用 `git filter-repo` 清理，或者用新仓库重新开始。注意：tag 一旦公开推送，再用 `filter-repo` 也无法收回已经公开的历史
+
+### 阶段 1：删除业务代码
+
+（路径相对于新的根目录）
+
+- [ ] `main.py`：删除请假快捷回复和二维码、打卡链接、mutation guard、`BUSINESS_SERVICE_INTERNAL_URL` 发送者校验和 JWT 换取、报价单和邮件模板变量
+  - **必须保留**：Twilio 签名校验、入站去重、限流、媒体和语音消息处理（转写）、typing 提示、先返回 202 再在后台生成回复（Twilio 只等约 15 秒，不会等 LLM）
+- [ ] `viola/agent/loop.py`：删除 `BACKEND_BEARER`、`BUSINESS_SERVICE_INTERNAL_URL`、attendance 和 check_in_link 的特殊处理
+- [ ] `viola/config/loader.py`、`viola/agent/context.py`、`viola/cli/commands.py`、`viola/api/whatsapp_response_template.py`、`viola/utils/tenant_timezone.py`：删除对 identity 和 business service 的引用
+- [ ] `viola/providers/registry.py:455`：这一行只是被批量替换弄坏的注释，改回 `NVIDIA NIM (NVIDIA Inference Microservices)`
+- [ ] `viola/templates/SOUL.md`：改成通用人设。删除报价单、发票和"MCP 写操作"这些业务规则；默认回复语言不再写死粤语，改成读 `config.json`
+- [ ] `viola/templates/memory/MEMORY.md`：把"不要存储项目、客户、报价单"这段业务措辞改成通用说明
+- [ ] 删除测试：`test_leave_*`、`test_check_in_link_reply.py`、`tests/agent/test_backend_bearer.py`、`tests/runtime/test_template_variables.py`（测的是报价单模板变量）
+- [ ] `docker-compose.yml`：删除 Arteland MCP 的注释和相关变量（第 43–44 行附近）。compose 要到阶段 6 才重写，但下面的 grep 检查会先发现它
+- [ ] `start_webhook_local.sh`：删除对 `BUSINESS_SERVICE_INTERNAL_URL` 的检查（第 27–31 行）；阶段 2 删除 `main.py` 后，再决定这个脚本保留还是删除
+- [ ] 检查 `chatbot_audit_ctx.py`、`start_viola_local.sh`、`core_agent_lines.sh`，确认是否还需要
+- [ ] `grep -ri "ecogreen\|arteland\|leave_\|attendance\|quotation\|BUSINESS_SERVICE\|BACKEND_BEARER"` 结果为空（排除 `PLAN*.md`、`docs/`）
+- [ ] `ruff check viola/` 和 `pytest` 全部通过
+
+### 阶段 2：进程、配置、Redis 与计费
+
+- [ ] **单进程**：把 Twilio webhook 从 `main.py`（FastAPI）移植成 `viola serve` 里的 aiohttp 路由 `/twilio/webhook`（新文件 `viola/api/twilio_webhook.py`）；删除 `main.py` 和对 `viola serve` 的 HTTP 自调用；去掉 FastAPI 依赖
+- [ ] **启动日志**写明运行的是哪个入口（`viola serve` 还是 `viola gateway`），以及监听地址
+- [ ] **配置**：
+  - [ ] 用一个 Pydantic `Settings` 读取 `.env`，合并 `main.py` 里原来那套 `Settings`；按"配置分工"把 `.env` 的值映射进现有的 `viola/config/schema.py`；启动时检查配置，缺什么直接报出来
+  - [ ] 配置文件路径改为 `$VIOLA_DATA_DIR/config.json`。媒体、定时任务、日志本来就放在配置文件旁边（`get_data_dir()` 返回配置文件所在目录），会自动跟着进 `/data`
+  - [ ] `agents.defaults.workspace` 默认值从 `~/.viola/workspace` 改为 `$VIOLA_DATA_DIR/workspace`（聊天记录在这里，不改的话备份 `/data` 会漏掉）
+  - [ ] 语音转写语言：`ChannelsConfig.transcription_language` 现在默认是 `yue`，和回复语言一起放进 `config.json`，由 `viola onboard` 询问；README 说明默认值能识别粤语、普通话、英语
+- [ ] **Redis**：
+  - [ ] production 环境没有 `REDIS_URL` 就启动失败；development 环境改用内存实现并打印警告
+  - [ ] production 环境运行中 Redis 报错时拒绝：`viola/infra/redis/guards.py` 里 `inbound_allowed` 出错时现在返回 `True`，定时任务锁出错时也放行（第 67 行），都要改
+- [ ] `LLM_PROVIDER` 决定使用哪个 provider（openrouter / uniapi），两者都通过 OpenAI-compatible provider 调用
+- [ ] **计费**不再绑定 OpenRouter：
+  - [ ] 完成 `viola/billing.py` 的改动（SQLite outbox、幂等 key、后台重发），outbox 放在 `$VIOLA_DATA_DIR`
+  - [ ] `enabled()` 改为检查 `LLM_API_KEY_ID`（兼容 `OPENROUTER_API_KEY_ID`）
+  - [ ] `provider` 字段跟随 `LLM_PROVIDER`
+  - [ ] 计费 `user_id` 由服务端决定，带渠道前缀：WhatsApp `wa:<E.164>`，portal `portal:<user>`。未认证请求里的 `user` 一律忽略
+- [ ] 更新 `tests/test_billing.py`，并为 webhook 补上测试（验签、去重、202）
+- [ ] pip extras：只保留 `twilio`（Twilio SDK）；删除 `whatsapp_webhook`、`api`（aiohttp 改成核心依赖）
+
+### 阶段 3：功能开关
+
+- [ ] `DreamConfig` 加 `enabled: bool = False`。Dream 在**两个地方**无条件注册，两处都要判断：
+  - [ ] `viola/runtime/background_tasks.py:199`（`viola serve`，容器里实际运行的是这一处）
+  - [ ] `viola/cli/commands.py:1211`（`viola gateway`）
+  - [ ] 关闭时启动日志打印 `Dream: disabled`
+- [ ] `HeartbeatConfig.enabled` 默认值改成 `False`
+- [ ] `api.background_tasks`：Docker 镜像里设为 `true`（定时任务和 `notify.send` 需要）；它只控制后台任务是否启动，Dream 和 Heartbeat 仍然各自受开关控制
+- [ ] 把 `VIOLA_DREAM_ENABLED`、`VIOLA_HEARTBEAT_ENABLED`、`VIOLA_WHATSAPP_BRIDGE_ENABLED` 映射到对应配置
+- [ ] bridge 关闭时不加载 `viola/channels/whatsapp.py`；Docker 默认镜像里不装 Node
+- [ ] 启动日志列出每个开关的状态
+
+### 阶段 4：通知模块（替代 notification-service）
+
+**WhatsApp 规则：** 客户最后一条入站消息之后 **24 小时内**，企业可以发任意文字（包括主动发起的消息）；**超过 24 小时**只能发 Meta 审核通过的模板。
+
+**产品规则：** `notify.send` 先看是否在窗口内：在窗口内发文字，否则发模板。定时任务和 heartbeat 也遵守这条规则，所以窗口内不需要等模板审核。窗口外如果没有已审核的模板，这条消息不发送，记录原因并打印日志。
+
+- [ ] `viola/notify/templates.yaml`：模板目录，格式沿用原来的（`template_id`、变量、`en` / `zh_HK`）。只附带几个通用示例：欢迎、提醒、跟进、通用通知（模板不能只有变量，要有固定文字，否则 Meta 会拒绝）
+- [ ] `viola templates sync`：读取 yaml，在部署方自己的 Twilio 账号里创建 Content 模板并提交审核；把 ContentSid **和审核状态**写进 `$VIOLA_DATA_DIR/content_sid_map.json`（属于持久化数据，必须放在 volume 里）
+- [ ] `viola templates status`：从 Twilio 查询每个模板的审核状态（approved / pending / rejected）
+- [ ] 24 小时窗口：每条入站消息都在 Redis 里记下 `last_inbound:<号码>`，TTL 设为 24 小时
+- [ ] `notify.send(to, template_id, variables, locale, fallback_text)`：复用现有的 `send_whatsapp_template_message_back`
+- [ ] `POST /v1/notify`：用 `VIOLA_API_SERVER_KEY` 鉴权，**只给服务端调用**（portal 后端可以调用，portal 前端不能）
+- [ ] **返回状态要能区分原因**：
+  - `200`：已发送（文字或模板）
+  - `422 template_required`：窗口已关闭，而且没有已审核的模板（规则不允许发送，不是故障）
+  - `502 twilio_error`：Twilio 发送失败
+  - `409`：同一个幂等 key，但请求内容不同
+- [ ] **幂等**：HTTP 调用方必须传 `idempotency_key`；定时任务和 heartbeat 自动生成固定的 key（例如 `cron:<job_id>:<计划执行时间>`）。在 SQLite 里记录 `idempotency_key`、请求内容的 hash、状态（`sending` / `sent` / `failed`）、Twilio message SID、时间，保留 7 天。同一个 key 再次请求时直接返回第一次的结果。不要沿用旧 notification-service 的做法（Redis 锁 120 秒后过期，幂等只能保证 2 分钟）
+- [ ] 定时任务和 heartbeat 主动发消息时统一调用 `notify.send`
+
+### 阶段 5：agent 的身份与工具权限
+
+详细设计见 [docs/phase5-channels.md](docs/phase5-channels.md)（已确认，不需要再设计一轮）。
+
+- [ ] **profile**：只有 `whatsapp` 和 `portal`。每次 turn 都带上 profile（用 contextvar 传递，和现在 `billing_context` 的做法一样），`ToolRegistry` 按 profile 过滤
+- [ ] **工具默认关闭**：`whatsapp` 默认只有 `knowledge_search`、`leave_contact`；`portal` 默认只有 `knowledge_search`；其他工具必须在 `config.json` 里明确列出；新注册的工具不属于任何 profile
+- [ ] **高权限工具**要显式写出来才开启，启动时打印警告：shell、自我修改（`MyTool`）、cron、spawn、notebook，以及**用 stdio 命令启动的 MCP server**（它和 shell 一样能在本机执行命令）
+- [ ] 所有 profile 强制 `restrict_to_workspace=true`
+- [ ] **知识库**：`$VIOLA_DATA_DIR/knowledge/*.md`，只读查询工具 `knowledge_search`，第一版用关键词加 BM25，不引入向量数据库
+- [ ] **联系方式**：`contacts` 模块，第一版只写入 SQLite `contacts` 表（`viola contacts export --csv` 导出）；agent 里的 `leave_contact` 工具使用这个模块
+- [ ] **WhatsApp 身份**：session 和计费 user 都是 `wa:<E.164>`（来自验签后的 `From`）
+- [ ] **Portal 身份**：portal 后端用 server key 调用 `/v1/chat/completions`，请求体必须带 `user`（缺少时返回 400）；session 为 `portal:<user>:<session_id>`，计费 user 为 `portal:<user>`；portal 后端负责确认当前登录用户，agent 不处理 JWT
+- [ ] 删除共享的 `api:default` session：没有认证的请求返回 401
+- [ ] `VIOLA_API_SERVER_KEY` 为空时 `/v1/*` 全部返回 404；支持 `VIOLA_API_SERVER_KEY_PREVIOUS`，方便轮换
+
+### 阶段 6：上手体验
+
+- [ ] **改造**现有的 `viola onboard`（`viola/cli/onboard.py`，现在会生成完整的 config schema）：改成交互式生成 `.env` 和一份精简的 `config.json`（包括回复语言和转写语言）；不再要求填写和 `.env` 重复的字段
+- [ ] `viola doctor`：逐项检查并报告结果，"凭据能用"和"功能能用"分开报告：
+  - Twilio：凭据有效 / 号码属于这个账号 / 每个模板的审核状态
+  - LLM：发一次请求成功
+  - Billing：健康检查通过 / 计费已开启还是已关闭
+  - Redis：能连上
+  - 公网地址：`PUBLIC_BASE_URL` 能从外部访问（可选）
+  - 高权限工具：列出开启了哪些
+- [ ] `docker-compose.yml`：`viola`（agent，启动命令 `viola serve`，监听 `0.0.0.0`，`api.background_tasks=true`）和 `redis`；挂载 `/data` volume；healthcheck 用 `/health`
+- [ ] `.env.example`：只保留上面的目标格式
+- [ ] README：快速开始、Twilio webhook 配置（`https://<域名>/twilio/webhook`）、如何把 webhook 暴露到公网（cloudflared / ngrok / 反向代理）、模板同步、功能开关、知识库怎么写、备份 `/data`
+- [ ] 从代码自动生成 OpenAPI 文档（`/v1/chat/completions`、`/v1/notify`），作为对外的接口契约
+
+### 阶段 7：发布
+
+- [ ] Docker 镜像（多架构：amd64 / arm64），推送到 GHCR 或 Docker Hub
+- [ ] pip 包 `viola-agent`，extras 只有 `[twilio]`；Docker 镜像就用这个包构建
+- [ ] CI：lint、测试、secret 扫描、构建镜像、打 tag 时自动发布
+
+---
+
+## 暂不做（以后再考虑）
+
+- 官网聊天：见 [PLAN-webchat.md](PLAN-webchat.md)
+- 多租户 SaaS（网页上填 key、加密存储凭据、按号码路由到不同租户）
+- portal 前端直接调用 agent（需要 agent 校验 JWT）；现在由 portal 后端代为调用
+- 联系方式推送到外部（`CONTACT_WEBHOOK_URL`）和 WhatsApp 通知员工
+- WhatsApp 以外的渠道（Telegram、Slack 等代码保留，但不在本计划内测试）

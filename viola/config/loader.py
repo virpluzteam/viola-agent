@@ -192,8 +192,6 @@ def _apply_feature_switch_env_overrides(config: Config) -> None:
 
     - ``VIOLA_DREAM_ENABLED`` → ``agents.defaults.dream.enabled``
     - ``VIOLA_HEARTBEAT_ENABLED`` → ``gateway.heartbeat.enabled``
-    - ``VIOLA_WHATSAPP_BRIDGE_ENABLED`` → ``channels.whatsapp.enabled`` (experimental
-      Node bridge channel; WhatsApp via Twilio does not depend on it)
     """
     dream = _env_bool("VIOLA_DREAM_ENABLED")
     if dream is not None:
@@ -201,23 +199,6 @@ def _apply_feature_switch_env_overrides(config: Config) -> None:
     heartbeat = _env_bool("VIOLA_HEARTBEAT_ENABLED")
     if heartbeat is not None:
         config.gateway.heartbeat.enabled = heartbeat
-    bridge = _env_bool("VIOLA_WHATSAPP_BRIDGE_ENABLED")
-    if bridge is not None:
-        section = getattr(config.channels, "whatsapp", None)
-        if isinstance(section, BaseModel):
-            section.enabled = bridge
-        else:
-            merged = dict(section) if isinstance(section, dict) else {}
-            merged["enabled"] = bridge
-            setattr(config.channels, "whatsapp", merged)
-
-
-def whatsapp_bridge_enabled(config: Config) -> bool:
-    """Whether the experimental Node WhatsApp bridge channel is switched on."""
-    section = getattr(config.channels, "whatsapp", None)
-    if isinstance(section, dict):
-        return bool(section.get("enabled", False))
-    return bool(getattr(section, "enabled", False))
 
 
 def _apply_api_env_overrides(config: Config) -> None:

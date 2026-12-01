@@ -12,7 +12,6 @@ customers and staff can message on WhatsApp.
 
 - `viola/` — agent package. `viola serve` runs everything on one port: the Twilio
   WhatsApp webhook, an OpenAI-compatible API and `/health`
-- `bridge/` — experimental WhatsApp Web bridge (Node.js, off by default)
 - `tests/` — pytest suite
 
 ## Run locally

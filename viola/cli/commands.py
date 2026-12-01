@@ -574,11 +574,6 @@ def _legacy_session_to_user_key(session_key: str) -> str | None:
         return None
     if channel == "api":
         return session_key
-    if channel == "whatsapp":
-        # Legacy WhatsApp sessions were keyed by chat_id (often JID like 852...@s.whatsapp.net).
-        # Runtime per-user routing uses sender_id; strip domain to keep a stable per-user key.
-        senderish = chat_id.split("@", 1)[0].strip() or chat_id.strip()
-        return f"{channel}:{senderish}"
     return f"{channel}:{chat_id}"
 
 
@@ -744,8 +739,6 @@ def migrate_user_workspaces(
 
 def _serve_switch_lines(config: Config) -> list[tuple[str, str]]:
     """Feature switch rows for the ``viola serve`` startup summary (label, state)."""
-    from viola.config.loader import whatsapp_bridge_enabled
-
     background = config.api.background_tasks
     dream = config.agents.defaults.dream
     hb = config.gateway.heartbeat
@@ -759,11 +752,6 @@ def _serve_switch_lines(config: Config) -> list[tuple[str, str]]:
         ("Bg tasks", "on (cron, proactive delivery)" if background else "off"),
         ("Dream", _needs_background(f"on ({dream.describe_schedule()})") if dream.enabled else "off"),
         ("Heartbeat", _needs_background(f"on (every {hb.interval_s}s)") if hb.enabled else "off"),
-        (
-            "WA bridge",
-            "[yellow]on (experimental; only used by viola gateway)[/yellow]"
-            if whatsapp_bridge_enabled(config) else "off",
-        ),
     ]
 
 
@@ -1630,7 +1618,7 @@ def channels_status(
 
 @channels_app.command("login")
 def channels_login(
-    channel_name: str = typer.Argument(..., help="Channel name (e.g. weixin, whatsapp)"),
+    channel_name: str = typer.Argument(..., help="Channel name"),
     force: bool = typer.Option(False, "--force", "-f", help="Force re-authentication even if already logged in"),
     config_path: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
 ):

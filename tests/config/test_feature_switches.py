@@ -1,17 +1,14 @@
-"""Phase 3 feature switches: Dream, Heartbeat and the WhatsApp bridge default off."""
+"""Phase 3 feature switches: Dream and Heartbeat default off."""
 
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
-from viola.bus.queue import MessageBus
-from viola.channels.manager import ChannelManager
-from viola.config.loader import load_config, whatsapp_bridge_enabled
+from viola.config.loader import load_config
 from viola.config.schema import Config, DreamConfig, HeartbeatConfig
 from viola.cron.service import CronService
 from viola.cron.types import CronJob, CronPayload, CronSchedule
@@ -20,7 +17,6 @@ from viola.runtime.background_tasks import configure_dream, install_api_backgrou
 _SWITCH_ENV = (
     "VIOLA_DREAM_ENABLED",
     "VIOLA_HEARTBEAT_ENABLED",
-    "VIOLA_WHATSAPP_BRIDGE_ENABLED",
     "VIOLA_API_BACKGROUND_TASKS",
     "AGENT_BACKGROUND_TASK",
 )
@@ -40,11 +36,10 @@ def _write_config(tmp_path: Path, data: dict) -> Path:
     return path
 
 
-def _switches(config: Config) -> tuple[bool, bool, bool]:
+def _switches(config: Config) -> tuple[bool, bool]:
     return (
         config.agents.defaults.dream.enabled,
         config.gateway.heartbeat.enabled,
-        whatsapp_bridge_enabled(config),
     )
 
 
@@ -58,7 +53,7 @@ def test_schema_defaults_are_off() -> None:
 
 def test_loaded_defaults_all_off(clean_env: None, tmp_path: Path) -> None:
     config = load_config(tmp_path / "missing.json")
-    assert _switches(config) == (False, False, False)
+    assert _switches(config) == (False, False)
     assert config.api.background_tasks is False
 
 
@@ -69,10 +64,10 @@ def test_loaded_defaults_all_off(clean_env: None, tmp_path: Path) -> None:
 def test_env_true_turns_switches_on(
     clean_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
-    for key in _SWITCH_ENV[:3]:
+    for key in _SWITCH_ENV[:2]:
         monkeypatch.setenv(key, value)
     config = load_config(tmp_path / "missing.json")
-    assert _switches(config) == (True, True, True)
+    assert _switches(config) == (True, True)
 
 
 def test_env_false_beats_config_json(
@@ -81,14 +76,11 @@ def test_env_false_beats_config_json(
     path = _write_config(tmp_path, {
         "agents": {"defaults": {"dream": {"enabled": True}}},
         "gateway": {"heartbeat": {"enabled": True}},
-        "channels": {"whatsapp": {"enabled": True, "allowFrom": ["*"]}},
     })
-    for key in _SWITCH_ENV[:3]:
+    for key in _SWITCH_ENV[:2]:
         monkeypatch.setenv(key, "false")
     config = load_config(path)
-    assert _switches(config) == (False, False, False)
-    # Other keys of the bridge section are kept.
-    assert config.channels.whatsapp["allowFrom"] == ["*"]
+    assert _switches(config) == (False, False)
 
 
 def test_env_true_beats_config_json(
@@ -97,12 +89,11 @@ def test_env_true_beats_config_json(
     path = _write_config(tmp_path, {
         "agents": {"defaults": {"dream": {"enabled": False}}},
         "gateway": {"heartbeat": {"enabled": False}},
-        "channels": {"whatsapp": {"enabled": False}},
     })
-    for key in _SWITCH_ENV[:3]:
+    for key in _SWITCH_ENV[:2]:
         monkeypatch.setenv(key, "true")
     config = load_config(path)
-    assert _switches(config) == (True, True, True)
+    assert _switches(config) == (True, True)
 
 
 @pytest.mark.parametrize("value", [None, "", "  "])
@@ -112,13 +103,12 @@ def test_unset_env_keeps_config_json(
     path = _write_config(tmp_path, {
         "agents": {"defaults": {"dream": {"enabled": True}}},
         "gateway": {"heartbeat": {"enabled": True}},
-        "channels": {"whatsapp": {"enabled": True}},
     })
     if value is not None:
-        for key in _SWITCH_ENV[:3]:
+        for key in _SWITCH_ENV[:2]:
             monkeypatch.setenv(key, value)
     config = load_config(path)
-    assert _switches(config) == (True, True, True)
+    assert _switches(config) == (True, True)
 
 
 def test_invalid_env_value_is_ignored(
@@ -199,42 +189,18 @@ async def test_dream_cron_callback_skips_when_disabled(tmp_path: Path) -> None:
     runtime.dream.run.assert_not_called()
 
 
-# --- WhatsApp bridge channel -------------------------------------------------
-
-
-def _channel_config(enabled: bool) -> Config:
-    return Config.model_validate({
-        "agents": {"defaults": {"model": "test/model"}},
-        "channels": {
-            "transcriptionProvider": "openrouter",
-            "whatsapp": {"enabled": enabled, "allowFrom": ["*"]},
-        },
-    })
-
-
-def test_bridge_channel_module_not_loaded_when_disabled(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delitem(sys.modules, "viola.channels.whatsapp", raising=False)
-    manager = ChannelManager(_channel_config(False), MessageBus())
-    assert manager.channels == {}
-    assert "viola.channels.whatsapp" not in sys.modules
-
-
-def test_bridge_channel_loaded_when_enabled() -> None:
-    manager = ChannelManager(_channel_config(True), MessageBus())
-    assert "whatsapp" in manager.channels
-
-
 # --- serve startup summary ---------------------------------------------------
 
 
 def test_serve_summary_lists_every_switch() -> None:
     from viola.cli.commands import _serve_switch_lines
 
-    config = _channel_config(False)
+    config = Config.model_validate({
+        "agents": {"defaults": {"model": "test/model"}},
+        "channels": {"transcriptionProvider": "openrouter"},
+    })
     rows = dict(_serve_switch_lines(config))
-    assert rows == {"Bg tasks": "off", "Dream": "off", "Heartbeat": "off", "WA bridge": "off"}
+    assert rows == {"Bg tasks": "off", "Dream": "off", "Heartbeat": "off"}
 
     config.agents.defaults.dream.enabled = True
     rows = dict(_serve_switch_lines(config))

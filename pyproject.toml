@@ -143,13 +143,9 @@ packages = ["viola"]
 [tool.hatch.build.targets.wheel.sources]
 "viola" = "viola"
 
-[tool.hatch.build.targets.wheel.force-include]
-"bridge" = "viola/bridge"
-
 [tool.hatch.build.targets.sdist]
 include = [
     "viola/",
-    "bridge/",
     "README.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",

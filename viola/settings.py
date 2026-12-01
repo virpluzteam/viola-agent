@@ -91,9 +91,6 @@ class Settings(BaseSettings):
     viola_heartbeat_enabled: bool = Field(
         default=False, validation_alias=_alias("VIOLA_HEARTBEAT_ENABLED")
     )
-    viola_whatsapp_bridge_enabled: bool = Field(
-        default=False, validation_alias=_alias("VIOLA_WHATSAPP_BRIDGE_ENABLED")
-    )
 
     @field_validator("*", mode="before")
     @classmethod

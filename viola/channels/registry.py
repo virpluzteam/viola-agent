@@ -1,4 +1,4 @@
-"""Built-in WhatsApp channel registration."""
+"""Built-in channel registration (none ship in this fork; WhatsApp goes through Twilio)."""
 
 from __future__ import annotations
 
@@ -10,11 +10,11 @@ from loguru import logger
 if TYPE_CHECKING:
     from viola.channels.base import BaseChannel
 
-_BUILTIN_CHANNELS: tuple[str, ...] = ("whatsapp",)
+_BUILTIN_CHANNELS: tuple[str, ...] = ()
 
 
 def discover_channel_names() -> list[str]:
-    """Return built-in channel module names (WhatsApp only in this fork)."""
+    """Return built-in channel module names (empty in this fork)."""
     return list(_BUILTIN_CHANNELS)
 
 
@@ -31,7 +31,7 @@ def load_channel_class(module_name: str) -> type[BaseChannel]:
 
 
 def discover_all() -> dict[str, type[BaseChannel]]:
-    """Return the WhatsApp channel class."""
+    """Return the built-in channel classes by name."""
     builtin: dict[str, type[BaseChannel]] = {}
     for modname in discover_channel_names():
         try:

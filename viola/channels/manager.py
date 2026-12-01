@@ -29,7 +29,7 @@ class ChannelManager:
     Manages chat channels and coordinates message routing.
 
     Responsibilities:
-    - Initialize enabled channels (e.g. WhatsApp)
+    - Initialize enabled channels
     - Start/stop channels
     - Route outbound messages
     """
@@ -60,7 +60,7 @@ class ChannelManager:
         transcription_model = self.config.channels.transcription_model or ""
 
         # Check ``enabled`` before importing the channel module, so a switched-off
-        # channel (e.g. the experimental WhatsApp bridge) is never loaded at all.
+        # channel is never loaded at all.
         for name in discover_channel_names():
             section = getattr(self.config.channels, name, None)
             if section is None:

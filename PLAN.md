@@ -119,25 +119,27 @@ VIOLA_WHATSAPP_BRIDGE_ENABLED=false   # 实验功能
 
 ### 阶段 0：留档与仓库清理
 
+> ✅ 2026-12-01 完成，在分支 `chore/phase-0-cleanup` 上（未推送）。存档在本地分支 `egg-hr-legacy` 和同名 tag（commit `d8c6af2`）。
+
 每一步单独一个 commit。**本阶段搬目录之前，路径仍然是旧路径**（带 `agentic-ai/viola-agent/` 前缀）。
 
-- [ ] 把未提交的 `agentic-ai/viola-agent/viola/billing.py`、`agentic-ai/viola-agent/viola/providers/base.py` 改动单独 commit 到 `main`（这是新方向，要保留）
-- [ ] 把以后要用的文件先复制到 `main`（放在临时位置，阶段 4 再移进 `viola/notify/`）：
-  - [ ] `platform-contracts/whatsapp_templates.yaml`
-  - [ ] `notification-service/scripts/create_content_templates.py`
-- [ ] 新建 `egg-hr-legacy` 分支，把未提交的 `packages/`、`platform-contracts/`、`notification-service/` commit 到这个分支，再打 tag `egg-hr-legacy`。切回 `main` 时这些目录会自动消失，但内容不会丢失。**这个分支和 tag 只能推送到私有 remote**
-- [ ] 单独一个 commit：从 git 中移除 `agentic-ai/viola-agent/bridge/node_modules/`（约 1800 个文件）；在 `agentic-ai/viola-agent/.gitignore` 里加上 `node_modules/`（现在只忽略了 `webui/node_modules/`）
-- [ ] 删除 `agentic-ai/mcp/`（`hr-service/`、`identity-service/`）。**必须在 `git mv` 之前做**，否则搬完之后没有步骤负责这个目录
-- [ ] 删除根目录所有**被 git 跟踪的旧副本**。下面每一项在 `agentic-ai/viola-agent/` 里都有同名文件，不先删的话 `git mv` 会因为目标已存在而失败：
-  - [ ] 文件：`main.py`、`Dockerfile`、`pyproject.toml`、`entrypoint.sh`、`CLAUDE.md`、`README.md`、`LICENSE`、`COMMUNICATION.md`、`.dockerignore`、`.gitattributes`、`.gitignore`
-  - [ ] 目录：`.agent/`、`.github/`（根目录和包里的 `ci.yml` 内容不同，**保留包里的那份**，让它成为整个仓库的 CI，阶段 7 要用）
-  - [ ] `LICENSE`：两份内容相同，保留包里的那份
-  - [ ] 保留：`PLAN.md`、`PLAN-webchat.md`、`docs/`、`infra/`（下面单独处理）
-  - [ ] 核对方法：`git ls-files --directory -- . ':!agentic-ai' ':!infra' ':!docs' ':!PLAN*.md'` 结果为空
-- [ ] `git mv` 把 `agentic-ai/viola-agent/` 下被跟踪的内容搬到根目录，删除空的 `agentic-ai/`
-- [ ] 删除 `infra/deployment/` 里属于旧平台的内容（Mongo、HKID、HKO 天气、薪资库、多服务 compose）
-- [ ] 确认根目录没有遗留：`git ls-files` 里只剩新根目录应有的内容。以下是本机的本地文件，**不提交**，也不算遗留：`venv/`、`.venv/`、`__pycache__/`、`.pytest_cache/`、`.ruff_cache/`，以及切回 `main` 后 `packages/`、`notification-service/` 可能剩下的 `__pycache__`（可以直接删掉）。确认新的 `.gitignore` 忽略了 `venv/`、`.venv/`、`__pycache__/`
-- [ ] **在任何公开推送之前**，用 gitleaks 或 trufflehog 扫描整个 git 历史。发现 secret 的话：轮换这个 secret，然后用 `git filter-repo` 清理，或者用新仓库重新开始。注意：tag 一旦公开推送，再用 `filter-repo` 也无法收回已经公开的历史
+- [x] 把未提交的 `agentic-ai/viola-agent/viola/billing.py`、`agentic-ai/viola-agent/viola/providers/base.py` 改动单独 commit 到 `main`（这是新方向，要保留）
+- [x] 把以后要用的文件先复制到 `main`（放在临时位置，阶段 4 再移进 `viola/notify/`）：
+  - [x] `platform-contracts/whatsapp_templates.yaml`
+  - [x] `notification-service/scripts/create_content_templates.py`
+- [x] 新建 `egg-hr-legacy` 分支，把未提交的 `packages/`、`platform-contracts/`、`notification-service/` commit 到这个分支，再打 tag `egg-hr-legacy`。切回 `main` 时这些目录会自动消失，但内容不会丢失。**这个分支和 tag 只能推送到私有 remote**
+- [x] 单独一个 commit：从 git 中移除 `agentic-ai/viola-agent/bridge/node_modules/`（约 1800 个文件）；在 `agentic-ai/viola-agent/.gitignore` 里加上 `node_modules/`（现在只忽略了 `webui/node_modules/`）
+- [x] 删除 `agentic-ai/mcp/`（`hr-service/`、`identity-service/`）。**必须在 `git mv` 之前做**，否则搬完之后没有步骤负责这个目录
+- [x] 删除根目录所有**被 git 跟踪的旧副本**。下面每一项在 `agentic-ai/viola-agent/` 里都有同名文件，不先删的话 `git mv` 会因为目标已存在而失败：
+  - [x] 文件：`main.py`、`Dockerfile`、`pyproject.toml`、`entrypoint.sh`、`CLAUDE.md`、`README.md`、`LICENSE`、`COMMUNICATION.md`、`.dockerignore`、`.gitattributes`、`.gitignore`
+  - [x] 目录：`.agent/`、`.github/`（根目录和包里的 `ci.yml` 内容不同，**保留包里的那份**，让它成为整个仓库的 CI，阶段 7 要用）
+  - [x] `LICENSE`：两份内容相同，保留包里的那份
+  - [x] 保留：`PLAN.md`、`PLAN-webchat.md`、`docs/`、`infra/`（下面单独处理）
+  - [x] 核对方法：`git ls-files --directory -- . ':!agentic-ai' ':!infra' ':!docs' ':!PLAN*.md'` 结果为空
+- [x] `git mv` 把 `agentic-ai/viola-agent/` 下被跟踪的内容搬到根目录，删除空的 `agentic-ai/`
+- [x] 删除 `infra/deployment/` 里属于旧平台的内容（Mongo、HKID、HKO 天气、薪资库、多服务 compose）
+- [x] 确认根目录没有遗留：`git ls-files` 里只剩新根目录应有的内容。以下是本机的本地文件，**不提交**，也不算遗留：`venv/`、`.venv/`、`__pycache__/`、`.pytest_cache/`、`.ruff_cache/`，以及切回 `main` 后 `packages/`、`notification-service/` 可能剩下的 `__pycache__`（可以直接删掉）。确认新的 `.gitignore` 忽略了 `venv/`、`.venv/`、`__pycache__/`
+- [x] **在任何公开推送之前**，用 gitleaks 或 trufflehog 扫描整个 git 历史。（2026-12-01：本机没有这两个工具，已用 pattern 扫描所有分支的完整历史，未发现真实凭据；公开发布前建议再用 gitleaks 跑一次）发现 secret 的话：轮换这个 secret，然后用 `git filter-repo` 清理，或者用新仓库重新开始。注意：tag 一旦公开推送，再用 `filter-repo` 也无法收回已经公开的历史
 
 ### 阶段 1：删除业务代码
 

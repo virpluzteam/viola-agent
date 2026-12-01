@@ -1,0 +1,79 @@
+# WhatsApp message templates (Twilio Content API), used outside the 24-hour window.
+#
+# `viola templates sync`   creates them in your Twilio account and submits them to Meta.
+# `viola templates status` refreshes the approval status in $VIOLA_DATA_DIR/content_sid_map.json.
+#
+# To use your own catalogue, copy this file to $VIOLA_DATA_DIR/templates.yaml and edit it.
+# Rules Meta enforces (templates breaking them are rejected):
+#   - every body needs fixed text; a body made only of variables is rejected
+#   - a body must not start or end with a variable
+#   - variables are numbered {{1}}, {{2}}, ... with no gaps
+# A Twilio template cannot be edited after it is created: to change a body, also change
+# its `friendly_name` (for example add `_v2`) and run `viola templates sync` again.
+#
+# Callers may pass variables by index ("1") or by name ("reminder_text").
+
+templates:
+  - template_id: welcome_message
+    category: UTILITY
+    description: Welcome a new customer
+    variables:
+      - { index: "1", name: customer_name, sample_en: "Alex", sample_zh_HK: "陳先生" }
+      - { index: "2", name: company_name, sample_en: "Example Ltd", sample_zh_HK: "示例公司" }
+    locales:
+      en:
+        friendly_name: welcome_message_en
+        body: >-
+          Hi {{1}}, welcome to {{2}}! You can reply to this message at any time
+          and we will be happy to help.
+      zh_HK:
+        friendly_name: welcome_message_zh_hk
+        body: >-
+          你好 {{1}}，歡迎來到{{2}}！如有任何問題，隨時回覆這條訊息，我們很樂意為你提供協助。
+
+  - template_id: reminder
+    category: UTILITY
+    description: A scheduled reminder (used by cron jobs outside the 24-hour window)
+    variables:
+      - { index: "1", name: reminder_text, sample_en: "your appointment is tomorrow at 10:00", sample_zh_HK: "你的預約在明天上午 10:00" }
+    locales:
+      en:
+        friendly_name: reminder_en
+        body: >-
+          Reminder: {{1}}. Reply to this message if you have any questions.
+      zh_HK:
+        friendly_name: reminder_zh_hk
+        body: >-
+          提提你：{{1}}。如有任何問題，請回覆這條訊息。
+
+  - template_id: follow_up
+    category: UTILITY
+    description: Follow up on an earlier conversation
+    variables:
+      - { index: "1", name: customer_name, sample_en: "Alex", sample_zh_HK: "陳先生" }
+      - { index: "2", name: topic, sample_en: "your enquiry about our services", sample_zh_HK: "你對我們服務的查詢" }
+    locales:
+      en:
+        friendly_name: follow_up_en
+        body: >-
+          Hi {{1}}, we are following up on {{2}}. Is there anything else we can help
+          you with? Just reply to this message.
+      zh_HK:
+        friendly_name: follow_up_zh_hk
+        body: >-
+          你好 {{1}}，我們想跟進{{2}}。還有什麼可以幫到你嗎？直接回覆這條訊息即可。
+
+  - template_id: generic_notification
+    category: UTILITY
+    description: A general update for the customer
+    variables:
+      - { index: "1", name: message, sample_en: "your order has been shipped", sample_zh_HK: "你的訂單已經發貨" }
+    locales:
+      en:
+        friendly_name: generic_notification_en
+        body: >-
+          You have a new update: {{1}}. Reply to this message if you need any help.
+      zh_HK:
+        friendly_name: generic_notification_zh_hk
+        body: >-
+          你有一個新的通知：{{1}}。如需協助，請回覆這條訊息。

@@ -67,6 +67,7 @@ class _MemoryStore:
         self._lock = threading.Lock()
         self._counters: dict[str, tuple[int, float]] = {}
         self._claims: dict[str, float] = {}
+        self._values: dict[str, tuple[str, float]] = {}
 
     def hit(self, name: str, max_hits: int, window_s: float) -> bool:
         now = time.monotonic()
@@ -88,10 +89,23 @@ class _MemoryStore:
             self._claims[name] = now + ttl_s
             return True
 
+    def put(self, name: str, value: str, ttl_s: float) -> None:
+        now = time.monotonic()
+        with self._lock:
+            if len(self._values) > 10_000:
+                self._values = {k: v for k, v in self._values.items() if v[1] > now}
+            self._values[name] = (value, now + ttl_s)
+
+    def get(self, name: str) -> str | None:
+        with self._lock:
+            value, expires = self._values.get(name, (None, 0.0))
+            return value if expires > time.monotonic() else None
+
     def clear(self) -> None:
         with self._lock:
             self._counters.clear()
             self._claims.clear()
+            self._values.clear()
 
 
 _memory = _MemoryStore()
@@ -137,6 +151,46 @@ async def claim_once(name: str, *, ttl_s: int = 24 * 3600) -> bool:
     except Exception:
         _on_redis_error("dedup")
         return True
+
+
+async def remember(purpose: str, name: str, value: str, *, ttl_s: int) -> None:
+    """Store *value* at ``<prefix>:viola:<purpose>:<name>`` for *ttl_s* seconds.
+
+    Used for the 24-hour WhatsApp window (``last_inbound:<E.164>``).
+
+    Raises :class:`GuardUnavailableError` on Redis errors in production.
+    """
+    redis = get_redis()
+    if redis is None:
+        _warn_memory_once()
+        _memory.put(f"{purpose}:{name}", value, ttl_s)
+        return
+    key = redis_key(key_prefix(), SERVICE_CODE, purpose, name)
+    try:
+        await redis.set(key, value, ex=int(ttl_s))
+    except Exception:
+        _on_redis_error("remember")
+
+
+async def recall(purpose: str, name: str) -> str | None:
+    """Value stored by :func:`remember`, or ``None`` when missing or expired.
+
+    Raises :class:`GuardUnavailableError` on Redis errors in production; in development
+    a Redis error reads as ``None`` (the safe answer for the WhatsApp window: closed).
+    """
+    redis = get_redis()
+    if redis is None:
+        _warn_memory_once()
+        return _memory.get(f"{purpose}:{name}")
+    key = redis_key(key_prefix(), SERVICE_CODE, purpose, name)
+    try:
+        value = await redis.get(key)
+    except Exception:
+        _on_redis_error("recall")
+        return None
+    if isinstance(value, bytes):
+        value = value.decode()
+    return value
 
 
 @asynccontextmanager

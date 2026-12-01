@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -18,8 +19,29 @@ if TYPE_CHECKING:
     from viola.config.schema import Config
     from viola.cron.registry import CronRegistry
     from viola.cron.service import CronService
+    from viola.cron.types import CronJob
     from viola.heartbeat.service import HeartbeatService
     from viola.session.manager import SessionManager
+
+
+# Catalogue template used for cron reminders outside the 24-hour window.
+CRON_TEMPLATE_ID = "reminder"
+
+
+def cron_idempotency_key(job: CronJob, now_ms: int | None = None) -> str:
+    """``cron:<job_id>:<scheduled run time ms>``: one message per scheduled run.
+
+    While ``on_job`` runs, ``next_run_at_ms`` still holds the run being executed; a
+    manual run without a schedule falls back to the current time.
+    """
+    scheduled = job.state.next_run_at_ms or now_ms or int(time.time() * 1000)
+    return f"cron:{job.id}:{scheduled}"
+
+
+def heartbeat_idempotency_key(session_key: str, interval_s: int, now: float | None = None) -> str:
+    """``heartbeat:<session>:<tick>``: at most one heartbeat message per interval."""
+    tick = int((now if now is not None else time.time()) // max(int(interval_s), 1))
+    return f"heartbeat:{session_key}:{tick}"
 
 
 @dataclass
@@ -33,7 +55,7 @@ def _pick_api_heartbeat_target(session_manager: SessionManager) -> tuple[str, st
     """Return (channel, chat_id, session_key) for the most recent WhatsApp API session."""
     for item in session_manager.list_sessions():
         key = item.get("key") or ""
-        if not key.startswith("api:"):
+        if not key.startswith(("wa:", "api:")):
             continue
         if whatsapp_recipient_from_session_key(key):
             return "api", "default", key
@@ -85,7 +107,6 @@ def install_api_background_tasks(
     from viola.agent.tools.cron import CronTool
     from viola.agent.tools.message import MessageTool
     from viola.cron.registry import CronRegistry, create_cron_backend
-    from viola.cron.types import CronJob
     from viola.heartbeat.service import HeartbeatService
 
     hb_cfg = config.gateway.heartbeat
@@ -160,15 +181,20 @@ def install_api_background_tasks(
                 response, reminder_note, agent.provider, agent.model,
             )
             if should_notify:
+                # Outside the 24-hour window the reminder goes out as the approved
+                # `reminder` template, or not at all (viola.notify rules).
                 delivered = await deliver_whatsapp_text(
                     response,
                     session_key=session_key,
                     channel_meta=job.payload.channel_meta,
                     session_manager=session_manager,
+                    idempotency_key=cron_idempotency_key(job),
+                    template_id=CRON_TEMPLATE_ID,
+                    template_variables={"1": job.payload.message},
                 )
                 if not delivered:
                     logger.warning(
-                        "Cron job '{}' deliver failed (no WhatsApp recipient for session_key={})",
+                        "Cron job '{}' was not delivered to session_key={}",
                         job.name,
                         session_key,
                     )
@@ -213,6 +239,7 @@ def install_api_background_tasks(
             response,
             session_key=session_key,
             session_manager=session_manager,
+            idempotency_key=heartbeat_idempotency_key(session_key, hb_cfg.interval_s),
         )
 
     heartbeat = HeartbeatService(

@@ -1,6 +1,6 @@
 # Viola Agent — 通用化与发布计划（第一版发布）
 
-> 状态：阶段 0–3 已完成（分支 `chore/phase-0-cleanup`，未推送）
+> 状态：阶段 0–4 已完成（阶段 0–3 在分支 `chore/phase-0-cleanup`，阶段 4 在分支 `claude/phase-4-notify-adce2a`，都未推送）
 > 日期：2026-12-01（根据两轮评审意见修订）
 >
 > 相关文档：
@@ -216,23 +216,33 @@ VIOLA_WHATSAPP_BRIDGE_ENABLED=false   # 实验功能
 
 ### 阶段 4：通知模块（替代 notification-service）
 
+> ✅ 2026-12-01 完成，在分支 `claude/phase-4-notify-adce2a` 上（未推送）。`ruff check viola/` 全部通过，pytest 221 个全部通过（新增 `tests/notify/`，Twilio 全部 mock）。新增 `viola/notify/`（`catalog`、`window`、`store`、`service`、`twilio_content`），已删除 `docs/imported/`。和计划不同或计划没写到的地方：
+> - **幂等**：只有 `sent` 会原样返回第一次的结果；没有真正发出去的（`422`、`502`、生产环境 Redis 故障的 `503`）记为 `failed`，同一个 key、同样的内容可以重试（否则调用方只能换 key）。同一个 key 还在 `sending` 时再来请求返回 `409 in_progress`；进程在发送中途崩溃留下的 `sending` 不会被接管（宁可不发也不重复发），7 天后随记录一起过期
+> - SQLite 放在 `$VIOLA_DATA_DIR/viola.db` 的 `notify_idempotency` 表（阶段 5 的 `contacts` 表也会放在这个文件里），可以用 `VIOLA_DB_PATH` 改位置
+> - **窗口**：Redis key 是 `<prefix>:viola:last_inbound:<E.164>`，值是入站时间，TTL 24 小时；最后 60 秒按"已关闭"处理（避免消息到达 Meta 时刚好超时）。验签之后、去重之前记录，所以重复的 `MessageSid` 也会刷新窗口；生产环境 Redis 出错时 webhook 返回 503（和去重、限流一样）
+> - **发送规则补充**：窗口内但没有给 `fallback_text` 时，也会用已审核的模板；请求的 `locale` 没有已审核的模板时，退回 `en` 模板；模板变量可以按序号（`"1"`）或按名字（`"reminder_text"`）传，换行会被压成空格（WhatsApp 不允许）
+> - `/v1/notify`：没有配置 `VIOLA_API_SERVER_KEY` 时返回 404（提前做了阶段 5 的规则）；缺少必填字段、未知模板、模板变量不全都返回 400
+> - **模板目录**：`$VIOLA_DATA_DIR/templates.yaml` 存在时优先用它，部署方不用改包里的文件。`content_sid_map.json` 每项记录 `sid`、`friendly_name`、`status`、`rejection_reason`、`updated_at`（旧 notification-service 只有 SID 的格式也能读）。`sync` 不删除 map 里多出来的项；yaml 里改了 `friendly_name` 的模板会重新创建（Twilio 模板不能修改）。`status` 把 Twilio 的 `received` / `submitted` 显示为 pending
+> - **定时任务**：key 为 `cron:<job_id>:<next_run_at_ms>`；窗口外用 `reminder` 模板（变量是任务内容），部署方的模板目录里没有这个模板时只在窗口内发送。**heartbeat**：key 为 `heartbeat:<session>:<第几个间隔>`，没有模板，窗口外不发送
+> - 顺带修好：webhook 的 session key 是 `wa:+<E.164>`，但 cron 工具和 heartbeat 只认 `api:<digits>`，所以从 WhatsApp 对话里建提醒会报 "no WhatsApp session"；`whatsapp_recipient` 显式写成 `+852...` 时会丢掉 `+`
+
 **WhatsApp 规则：** 客户最后一条入站消息之后 **24 小时内**，企业可以发任意文字（包括主动发起的消息）；**超过 24 小时**只能发 Meta 审核通过的模板。
 
 **产品规则：** `notify.send` 先看是否在窗口内：在窗口内发文字，否则发模板。定时任务和 heartbeat 也遵守这条规则，所以窗口内不需要等模板审核。窗口外如果没有已审核的模板，这条消息不发送，记录原因并打印日志。
 
-- [ ] `viola/notify/templates.yaml`：模板目录，格式沿用原来的（`template_id`、变量、`en` / `zh_HK`）。只附带几个通用示例：欢迎、提醒、跟进、通用通知（模板不能只有变量，要有固定文字，否则 Meta 会拒绝）
-- [ ] `viola templates sync`：读取 yaml，在部署方自己的 Twilio 账号里创建 Content 模板并提交审核；把 ContentSid **和审核状态**写进 `$VIOLA_DATA_DIR/content_sid_map.json`（属于持久化数据，必须放在 volume 里）
-- [ ] `viola templates status`：从 Twilio 查询每个模板的审核状态（approved / pending / rejected）
-- [ ] 24 小时窗口：每条入站消息都在 Redis 里记下 `last_inbound:<号码>`，TTL 设为 24 小时
-- [ ] `notify.send(to, template_id, variables, locale, fallback_text)`：复用现有的 `send_whatsapp_template_message_back`
-- [ ] `POST /v1/notify`：用 `VIOLA_API_SERVER_KEY` 鉴权，**只给服务端调用**（portal 后端可以调用，portal 前端不能）
-- [ ] **返回状态要能区分原因**：
+- [x] `viola/notify/templates.yaml`：模板目录，格式沿用原来的（`template_id`、变量、`en` / `zh_HK`）。只附带几个通用示例：欢迎、提醒、跟进、通用通知（模板不能只有变量，要有固定文字，否则 Meta 会拒绝）
+- [x] `viola templates sync`：读取 yaml，在部署方自己的 Twilio 账号里创建 Content 模板并提交审核；把 ContentSid **和审核状态**写进 `$VIOLA_DATA_DIR/content_sid_map.json`（属于持久化数据，必须放在 volume 里）
+- [x] `viola templates status`：从 Twilio 查询每个模板的审核状态（approved / pending / rejected）
+- [x] 24 小时窗口：每条入站消息都在 Redis 里记下 `last_inbound:<号码>`，TTL 设为 24 小时
+- [x] `notify.send(to, template_id, variables, locale, fallback_text, idempotency_key)`：复用现有的 `send_whatsapp_template_message_back`
+- [x] `POST /v1/notify`：用 `VIOLA_API_SERVER_KEY` 鉴权，**只给服务端调用**（portal 后端可以调用，portal 前端不能）
+- [x] **返回状态要能区分原因**：
   - `200`：已发送（文字或模板）
   - `422 template_required`：窗口已关闭，而且没有已审核的模板（规则不允许发送，不是故障）
   - `502 twilio_error`：Twilio 发送失败
   - `409`：同一个幂等 key，但请求内容不同
-- [ ] **幂等**：HTTP 调用方必须传 `idempotency_key`；定时任务和 heartbeat 自动生成固定的 key（例如 `cron:<job_id>:<计划执行时间>`）。在 SQLite 里记录 `idempotency_key`、请求内容的 hash、状态（`sending` / `sent` / `failed`）、Twilio message SID、时间，保留 7 天。同一个 key 再次请求时直接返回第一次的结果。不要沿用旧 notification-service 的做法（Redis 锁 120 秒后过期，幂等只能保证 2 分钟）
-- [ ] 定时任务和 heartbeat 主动发消息时统一调用 `notify.send`
+- [x] **幂等**：HTTP 调用方必须传 `idempotency_key`；定时任务和 heartbeat 自动生成固定的 key（例如 `cron:<job_id>:<计划执行时间>`）。在 SQLite 里记录 `idempotency_key`、请求内容的 hash、状态（`sending` / `sent` / `failed`）、Twilio message SID、时间，保留 7 天。同一个 key 再次请求时直接返回第一次的结果。不要沿用旧 notification-service 的做法（Redis 锁 120 秒后过期，幂等只能保证 2 分钟）
+- [x] 定时任务和 heartbeat 主动发消息时统一调用 `notify.send`
 
 ### 阶段 5：agent 的身份与工具权限
 

@@ -1,6 +1,7 @@
 """HTTP server for ``viola serve``.
 
 - ``/v1/chat/completions``, ``/v1/models``: OpenAI-compatible API
+- ``/v1/notify``: proactive WhatsApp message (server key only, see :mod:`viola.notify`)
 - ``/twilio/webhook``: Twilio WhatsApp webhook (when Twilio credentials are set)
 - ``/health``
 """
@@ -588,6 +589,53 @@ async def handle_chat_completions(request: web.Request) -> web.Response:
     )
 
 
+async def handle_notify(request: web.Request) -> web.Response:
+    """``POST /v1/notify``: send one proactive WhatsApp message (server-to-server only).
+
+    Body: ``{"to", "template_id"?, "variables"?, "locale"?, "fallback_text"?,
+    "idempotency_key"}``. Status: 200 sent, 422 ``template_required``, 502
+    ``twilio_error``, 409 idempotency conflict / in progress, 400 bad request,
+    401 bad key, 404 when no server key is configured, 503 Redis unavailable.
+    """
+    from viola import notify
+
+    if not get_settings().server_keys:
+        return _error_json(404, "Not found", "not_found")
+    if not _has_server_key(request):
+        return _error_json(401, "A valid server key is required", "authentication_error")
+    try:
+        body = await request.json()
+    except Exception:
+        return _error_json(400, "Invalid JSON body")
+    if not isinstance(body, dict):
+        return _error_json(400, "JSON body must be an object")
+
+    def _opt_str(name: str) -> str | None:
+        value = body.get(name)
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise notify.NotifyRequestError(f"{name} must be a string")
+        return value
+
+    try:
+        result = await notify.send(
+            _opt_str("to") or "",
+            template_id=_opt_str("template_id"),
+            variables=body.get("variables"),
+            locale=_opt_str("locale"),
+            fallback_text=_opt_str("fallback_text"),
+            idempotency_key=_opt_str("idempotency_key") or "",
+        )
+    except notify.NotifyRequestError as exc:
+        return web.json_response(
+            {"status": notify.INVALID, "reason": str(exc)}, status=400
+        )
+    except GuardUnavailableError:
+        return _error_json(503, "Service temporarily unavailable", "service_unavailable")
+    return web.json_response(result.to_dict(), status=result.http_status)
+
+
 async def handle_models(request: web.Request) -> web.Response:
     """GET /v1/models"""
     model_name = request.app.get("model_name", "viola")
@@ -689,6 +737,7 @@ def create_app(
     app["session_locks"] = {}  # per-user locks, keyed by session_key
 
     app.router.add_post("/v1/chat/completions", handle_chat_completions)
+    app.router.add_post("/v1/notify", handle_notify)
     app.router.add_get("/v1/models", handle_models)
     app.router.add_get("/v1/media/{token}", handle_media)
     app.router.add_get("/v1/diag", handle_diag)

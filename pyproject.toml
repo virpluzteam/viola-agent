@@ -132,6 +132,7 @@ packages = [{ include = "viola" }]
 include = [
     "viola/**/*.py",
     "viola/templates/**/*.md",
+    "viola/notify/*.yaml",
     "viola/skills/**/*.md",
     "viola/skills/**/*.sh",
 ]

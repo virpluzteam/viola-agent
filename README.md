@@ -24,7 +24,8 @@ cp .env.example .env   # fill in Twilio, LLM and (optionally) billing values
 ```
 
 `viola serve` reads `.env` from the current directory (or `$VIOLA_ENV_FILE`) and stores
-its data — `config.json`, the workspace with chat history, media, the billing outbox — in
+its data — `config.json`, the workspace with chat history, media, the billing outbox,
+`viola.db` (notification idempotency), `content_sid_map.json` — in
 `$VIOLA_DATA_DIR` (default `~/.viola`). Without `REDIS_URL` it uses in-memory dedup and rate
 limits, which is fine for one local process; `APP_ENV=production` requires Redis.
 
@@ -40,7 +41,47 @@ Routes:
 - `GET /twilio/webhook` — plain-text probe
 - `POST /twilio/status` — optional Twilio status callback (acknowledged)
 - `POST /v1/chat/completions` — OpenAI-compatible API for server-to-server callers
+- `POST /v1/notify` — send a proactive WhatsApp message (server key only, see below)
 - `GET /health` — JSON health
+
+## Proactive messages and templates
+
+WhatsApp lets a business send free text only within **24 hours** of the customer's last
+message; outside that window only Meta-approved templates may be sent. Every inbound
+message opens the window (stored in Redis, or memory in development). `/v1/notify`, cron
+reminders and heartbeat all go through `viola.notify.send`:
+
+- window open and `fallback_text` given → the text is sent
+- otherwise an approved `template_id` → the template is sent
+- otherwise nothing is sent: `422 template_required` with the reason (a rule, not a failure)
+
+```bash
+curl -X POST https://<host>/v1/notify \
+  -H "Authorization: Bearer $VIOLA_API_SERVER_KEY" -H "Content-Type: application/json" \
+  -d '{"to": "+85212345678", "template_id": "reminder",
+       "variables": {"reminder_text": "your appointment is tomorrow at 10:00"},
+       "fallback_text": "Hi! Your appointment is tomorrow at 10:00.",
+       "idempotency_key": "appt-123-reminder"}'
+```
+
+Responses: `200` sent (`mode` is `text` or `template`), `422 template_required`,
+`502 twilio_error`, `409` same `idempotency_key` with a different body (or still sending),
+`400` bad request or missing `idempotency_key`, `401` bad server key. A repeated
+`idempotency_key` never sends twice: it returns the first result (kept for 7 days in
+`$VIOLA_DATA_DIR/viola.db`). A key whose send failed may be retried.
+
+Templates live in `viola/notify/templates.yaml` (welcome, reminder, follow-up, generic
+notification; `en` and `zh_HK`). To use your own, copy it to
+`$VIOLA_DATA_DIR/templates.yaml` and edit it. Then create them in your Twilio account:
+
+```bash
+viola templates sync      # create in Twilio + submit to Meta (--dry-run, --no-submit, --only)
+viola templates status    # refresh approval status (approved / pending / rejected)
+```
+
+ContentSids and approval statuses are kept in `$VIOLA_DATA_DIR/content_sid_map.json`;
+only `approved` templates are used. Cron reminders outside the window use the `reminder`
+template.
 
 ## Development
 

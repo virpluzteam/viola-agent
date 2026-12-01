@@ -6,7 +6,8 @@ Routes (registered by :func:`register_twilio_routes` when Twilio credentials are
 - ``GET  /twilio/webhook``: plain-text probe
 - ``POST /twilio/status``:  optional outbound status callback (acknowledged, ignored)
 
-Inbound flow: verify ``X-Twilio-Signature`` → drop duplicate ``MessageSid`` → rate-limit
+Inbound flow: verify ``X-Twilio-Signature`` → record the 24-hour window
+(:mod:`viola.notify.window`) → drop duplicate ``MessageSid`` → rate-limit
 per sender → reply ``202`` at once → generate and send the reply in a background task
 (Twilio waits only ~15 s for the webhook; the LLM may take longer).
 
@@ -36,6 +37,7 @@ from viola.infra.redis.guards import (
     inbound_allowed,
     session_turn_lock,
 )
+from viola.notify.window import record_inbound
 from viola.settings import Settings, get_settings
 from viola.utils.helpers import looks_like_html_response
 
@@ -307,6 +309,8 @@ async def handle_twilio_webhook(request: web.Request) -> web.Response:
 
     msg_sid = (form.get("MessageSid") or form.get("SmsMessageSid") or "").strip()
     try:
+        # Every verified inbound message (re)opens the 24-hour window, duplicates included.
+        await record_inbound(sender)
         if msg_sid and not await claim_once(f"twilio:{msg_sid}", ttl_s=DEDUP_TTL_S):
             logger.info("Duplicate Twilio MessageSid={} ignored", msg_sid)
             return web.Response(status=200)

@@ -1749,6 +1749,102 @@ def status():
 
 
 # ============================================================================
+# WhatsApp templates (Twilio Content API)
+# ============================================================================
+
+templates_app = typer.Typer(help="WhatsApp message templates (Twilio Content API)")
+app.add_typer(templates_app, name="templates")
+
+
+def _content_client(http):
+    from viola.notify.twilio_content import ContentClient
+    from viola.settings import get_settings
+
+    settings = get_settings()
+    if not settings.twilio_enabled:
+        console.print("[red]Set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN in .env first.[/red]")
+        raise typer.Exit(1)
+    return ContentClient(http, settings.twilio_account_sid, settings.twilio_auth_token)
+
+
+def _print_template_reports(reports, title: str) -> None:
+    from viola.notify.catalog import sid_map_path
+    from viola.notify.twilio_content import summary_status
+
+    table = Table(title=title)
+    table.add_column("Template")
+    table.add_column("ContentSid")
+    table.add_column("Status")
+    table.add_column("Action / note")
+    colours = {"approved": "green", "pending": "yellow", "rejected": "red"}
+    for r in reports:
+        status = summary_status(r.status)
+        colour = colours.get(status, "dim")
+        note = r.action + (f" — {r.rejection_reason}" if r.rejection_reason else "")
+        table.add_row(r.key, r.sid or "-", f"[{colour}]{status}[/{colour}]", note)
+    console.print(table)
+    console.print(f"ContentSid map: {sid_map_path()}")
+
+
+@templates_app.command("sync")
+def templates_sync(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show what would change; call nothing"),
+    no_submit: bool = typer.Option(
+        False, "--no-submit", help="Create templates but do not submit them to Meta"
+    ),
+    only: str | None = typer.Option(
+        None, "--only", metavar="PREFIX", help="Only templates whose id starts with PREFIX"
+    ),
+):
+    """Create the catalogue's templates in your Twilio account and submit them for approval."""
+    import httpx
+
+    from viola.notify.catalog import catalogue_path
+    from viola.notify.twilio_content import ContentApiError, sync_templates
+
+    console.print(f"Catalogue: {catalogue_path()}")
+    with httpx.Client(timeout=60.0) as http:
+        client = _content_client(http) if not dry_run else None
+        try:
+            reports = sync_templates(
+                client,
+                submit=not no_submit,
+                dry_run=dry_run,
+                only=only,
+                echo=console.print,
+            )
+        except ContentApiError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
+    _print_template_reports(reports, "WhatsApp templates")
+    if not dry_run:
+        console.print(
+            "Meta usually reviews templates within minutes to a day; "
+            "run [cyan]viola templates status[/cyan] to refresh."
+        )
+
+
+@templates_app.command("status")
+def templates_status(
+    only: str | None = typer.Option(
+        None, "--only", metavar="PREFIX", help="Only templates whose id starts with PREFIX"
+    ),
+):
+    """Ask Twilio for each template's WhatsApp approval status and refresh the map."""
+    import httpx
+
+    from viola.notify.twilio_content import ContentApiError, refresh_status
+
+    with httpx.Client(timeout=30.0) as http:
+        try:
+            reports = refresh_status(_content_client(http), only=only)
+        except ContentApiError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
+    _print_template_reports(reports, "WhatsApp template approval")
+
+
+# ============================================================================
 # OAuth Login
 # ============================================================================
 

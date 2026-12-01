@@ -64,7 +64,6 @@ dependencies = [
     "filelock>=3.25.2",
     "boto3>=1.43.0",
     "redis[hiredis]>=5.0.0,<6.0.0",
-    "redis-runtime",
 ]
 
 [project.optional-dependencies]
@@ -175,9 +174,6 @@ ignore = ["E501"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
-
-[tool.uv.sources]
-redis-runtime = { path = "../../packages/redis", editable = true }
 
 [tool.coverage.run]
 source = ["viola"]

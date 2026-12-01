@@ -1,4 +1,4 @@
-from redis_runtime import Cache, DistLock, RateLimiter, REFRESH_TTL_SECONDS, SessionStore
+from viola.infra.redis.runtime import Cache, DistLock, RateLimiter, REFRESH_TTL_SECONDS, SessionStore
 
 from viola.infra.redis.client import (
     SERVICE_CODE,

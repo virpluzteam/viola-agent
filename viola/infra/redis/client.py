@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 
-from redis_runtime import create_client_holder
+from viola.infra.redis.runtime import create_client_holder
 
 SERVICE_CODE = "viola"
 

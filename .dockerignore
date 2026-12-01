@@ -1,5 +1,5 @@
 # Applied only when the build context is this directory.
-# Compose builds viola-agent from the repo root; see /.dockerignore.
+# Compose builds from this directory.
 __pycache__
 *.pyc
 *.pyo

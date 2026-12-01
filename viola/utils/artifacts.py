@@ -222,7 +222,7 @@ def _searchable_tokens(text: str) -> list[str]:
         lowered = token.lower()
         if lowered in {
             "excel", "xlsx", "xls", "file", "document", "send", "please",
-            "quotation", "download", "workspace", "home", "viola",
+            "quote", "download", "workspace", "home", "viola",
         }:
             continue
         # Avoid broad natural-language tokens; quote numbers/codes are useful.

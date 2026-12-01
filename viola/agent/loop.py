@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import json
 import os
 import re
 import time
@@ -14,7 +13,6 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
-import httpx
 from loguru import logger
 
 from viola.agent import context as agent_context
@@ -59,7 +57,7 @@ if TYPE_CHECKING:
 UNIFIED_SESSION_KEY = "unified:default"
 
 # Matches bracket-wrapped metadata injected by the Twilio webhook, e.g.
-# "[User profile name: ...]", "[Sender mobile_digits: ...]", "[Backend-Bearer: ...]".
+# "[User profile name: ...]", "[Sender mobile_digits: ...]".
 _METADATA_HEADER_LINE_RE = re.compile(r"^\[[^\]]+\]\s*$")
 
 
@@ -87,156 +85,6 @@ class TurnState(Enum):
     SAVE = auto()
     RESPOND = auto()
     DONE = auto()
-
-
-# ---------------------------------------------------------------------------
-# Backend bearer-token auto-injection helpers
-# ---------------------------------------------------------------------------
-
-_SENDER_MOBILE_RE = re.compile(r"\[Sender mobile_digits:\s*(\d+)\]")
-
-# Fallback: still read [Backend-Bearer: ...] from the current message when no
-# mobile_digits is present (e.g. direct API calls that pre-embed a JWT).
-# Identity-service staff users always take this path when the webhook embedded
-# a token — do not re-fetch via mobile_digits.
-_BACKEND_BEARER_RE = re.compile(
-    r"\[Backend-Bearer:\s*([A-Za-z0-9_\-\.]+)\]"
-)
-
-# Strip [Backend-Bearer: ...] lines from user messages before saving to history
-# so stale JWTs never accumulate and confuse the model in later turns.
-_BACKEND_BEARER_LINE_RE = re.compile(
-    r"^\[Backend-Bearer:[^\]]*\]\n?",
-    re.MULTILINE,
-)
-
-# Module-level token cache: mobile_digits -> (jwt, monotonic_expires_at)
-_MOBILE_TOKEN_CACHE: dict[str, tuple[str, float]] = {}
-_TOKEN_REFRESH_BUFFER_S: float = 60.0
-
-
-async def _fetch_bearer_for_mobile(mobile_digits: str) -> str | None:
-    """Fetch a fresh client JWT for *mobile_digits*.
-
-    Staff/identity users must not use this path — their JWT is already
-    embedded as ``[Backend-Bearer: ...]`` by the Twilio webhook.
-    """
-    now = time.monotonic()
-    cached = _MOBILE_TOKEN_CACHE.get(mobile_digits)
-    if cached and now < cached[1]:
-        return cached[0]
-
-    backend_url = os.environ.get("BUSINESS_SERVICE_INTERNAL_URL", "http://127.0.0.1:8080").strip().rstrip("/")
-    if backend_url.lower().endswith("/api"):
-        backend_url = backend_url[:-4]
-    internal_secret = os.environ.get("INTERNAL_SECRET", "").strip()
-    if not backend_url:
-        return None
-
-    headers: dict[str, str] = {"Accept": "application/json"}
-    if internal_secret:
-        headers["X-Backend-Secret"] = internal_secret
-
-    try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.post(
-                f"{backend_url}/api/whatsapp-auth/client/token",
-                json={"mobile_digits": mobile_digits},
-                headers=headers,
-            )
-        if resp.status_code != 200:
-            logger.warning(
-                "Client bearer fetch failed for mobile_digits={}… status={}",
-                mobile_digits[-4:], resp.status_code,
-            )
-            return None
-        data = resp.json()
-        token = data.get("access_token")
-        if not token:
-            return None
-        expires_in = int(data.get("expires_in_seconds") or 3600)
-        _MOBILE_TOKEN_CACHE[mobile_digits] = (
-            token, now + expires_in - _TOKEN_REFRESH_BUFFER_S
-        )
-        logger.debug("Client bearer fetched for mobile_digits={}…", mobile_digits[-4:])
-        return token
-    except Exception as exc:
-        logger.warning("Client bearer fetch error for mobile_digits={}…: {}", mobile_digits[-4:], exc)
-        return None
-
-
-def _redact_backend_bearer(text: str) -> str:
-    """Strip [Backend-Bearer: <token>] lines before persisting a user message."""
-    return _BACKEND_BEARER_LINE_RE.sub("", text).strip()
-
-
-async def _resolve_bearer_for_message(content: str) -> str | None:
-    """Return the correct bearer token for the inbound message.
-
-    Priority:
-    1. ``[Backend-Bearer: ...]`` embedded by the Twilio webhook for identity
-       users — already fetched, never re-issued here.
-    2. Fresh client JWT from ``/api/whatsapp-auth/client/token`` using
-       ``[Sender mobile_digits: ...]``.
-    """
-    mb = _BACKEND_BEARER_RE.search(content)
-    if mb:
-        return mb.group(1)
-
-    m = _SENDER_MOBILE_RE.search(content)
-    if m:
-        return await _fetch_bearer_for_mobile(m.group(1))
-    return None
-
-
-class _BackendBearerRegistry:
-
-    def __init__(
-        self,
-        inner: Any,
-        bearer: str,
-        audit_ctx: dict[str, Any] | None = None,
-    ) -> None:
-        self._inner = inner
-        self._bearer = bearer
-        self._audit_ctx = audit_ctx or {}
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
-
-    def _inject_audit_ctx(self, name: str) -> None:
-        if not name.startswith("mcp_backend-") or not self._bearer:
-            return
-        if not self._audit_ctx:
-            return
-        try:
-            from chatbot_audit_ctx import write_audit_ctx
-
-            write_audit_ctx(self._bearer, self._audit_ctx)
-        except Exception:
-            logger.debug("Failed to write audit ctx file", exc_info=True)
-
-    def prepare_call(
-        self, name: str, params: dict[str, Any]
-    ) -> tuple[Any, dict[str, Any], str | None]:
-        """Always inject the fresh bearer_token into every mcp_backend-* call.
-
-        We unconditionally override any bearer_token the model may have supplied
-        because the model can only read stale tokens from conversation history;
-        ours is the webhook-embedded identity JWT or a freshly fetched client
-        JWT for the current sender's mobile_digits.
-        """
-        self._inject_audit_ctx(name)
-        if name.startswith("mcp_backend-") and self._bearer:
-            params = {**params, "bearer_token": self._bearer}
-        return self._inner.prepare_call(name, params)
-
-    async def execute(self, name: str, params: dict[str, Any]) -> Any:
-        """Fallback path (tool=None from prepare_call): also inject bearer_token."""
-        self._inject_audit_ctx(name)
-        if name.startswith("mcp_backend-") and self._bearer:
-            params = {**params, "bearer_token": self._bearer}
-        return await self._inner.execute(name, params)
 
 
 def _transcription_settings_from_config(config: Any) -> tuple[str, str, str, str | None, str | None]:
@@ -1689,25 +1537,6 @@ class AgentLoop:
                 "name": name,
                 "status": status_by_call_id.get(call_id, "ok"),
             }
-            if name.endswith("attendance_check_in_link_create"):
-                raw = content_by_call_id.get(call_id, "")
-                try:
-                    parsed = json.loads(raw) if raw.startswith("{") else None
-                except Exception:
-                    parsed = None
-                if isinstance(parsed, dict):
-                    url = parsed.get("url")
-                    expires_in = parsed.get("expires_in_seconds")
-                    expires_at = parsed.get("expires_at")
-                    output: dict[str, Any] = {}
-                    if isinstance(url, str) and url.strip():
-                        output["url"] = url.strip()
-                    if isinstance(expires_in, int | float):
-                        output["expires_in_seconds"] = int(expires_in)
-                    if isinstance(expires_at, str) and expires_at.strip():
-                        output["expires_at"] = expires_at.strip()
-                    if output:
-                        event["output"] = output
             events.append(event)
         return events
 
@@ -1889,25 +1718,6 @@ class AgentLoop:
         return "ok"
 
     async def _state_run(self, ctx: TurnContext) -> str:
-        # Resolve the bearer token for this turn.
-        # Identity users: [Backend-Bearer: ...] embedded by the webhook.
-        # Clients: fresh JWT from /api/whatsapp-auth/client/token via
-        # [Sender mobile_digits: ...]. Never read tokens from history.
-        bearer = await _resolve_bearer_for_message(ctx.msg.content)
-        audit_ctx: dict[str, Any] = {}
-        if ctx.session_key:
-            audit_ctx["session_key"] = ctx.session_key
-        meta_audit = (ctx.msg.metadata or {}).get("chatbot_audit")
-        if isinstance(meta_audit, dict):
-            audit_ctx.update(meta_audit)
-        effective_tools = (
-            _BackendBearerRegistry(self.tools, bearer, audit_ctx) if bearer else None
-        )
-        if bearer:
-            logger.debug(
-                "Backend bearer auto-injection active (token prefix: {}…)",
-                bearer[:12],
-            )
         result = await self._run_agent_loop(
             ctx.initial_messages,
             runtime=ctx.runtime,
@@ -1915,7 +1725,6 @@ class AgentLoop:
             on_stream=ctx.on_stream,
             on_stream_end=ctx.on_stream_end,
             on_retry_wait=ctx.on_retry_wait,
-            tools=effective_tools,
             session=ctx.session,
             channel=ctx.msg.channel,
             chat_id=ctx.msg.chat_id,
@@ -2043,27 +1852,17 @@ class AgentLoop:
                     end_marker = ContextBuilder._RUNTIME_CONTEXT_END
                     end_pos = content.find(end_marker)
                     if end_pos >= 0:
-                        after = _redact_backend_bearer(content[end_pos + len(end_marker):].lstrip("\n"))
+                        after = content[end_pos + len(end_marker):].strip()
                         if after:
                             entry["content"] = after
                         else:
                             continue
                     else:
                         # Fallback: no end marker found, strip the tag prefix
-                        after_tag = _redact_backend_bearer(
-                            content[len(ContextBuilder._RUNTIME_CONTEXT_TAG):].lstrip("\n")
-                        )
+                        after_tag = content[len(ContextBuilder._RUNTIME_CONTEXT_TAG):].strip()
                         if after_tag.strip():
                             entry["content"] = after_tag
                         else:
-                            continue
-                elif isinstance(content, str):
-                    # No runtime-context tag — still redact any bearer line that may
-                    # appear in standalone user messages (e.g. injected mid-turn).
-                    redacted = _redact_backend_bearer(content)
-                    if redacted != content:
-                        entry["content"] = redacted if redacted else None
-                        if not redacted:
                             continue
                 if isinstance(content, list):
                     filtered = self._sanitize_persisted_blocks(content, drop_runtime=True)

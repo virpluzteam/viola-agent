@@ -7,8 +7,8 @@ fi
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
-ENV_FILE="${ENV_FILE:-$REPO_ROOT/infra/deployment/.env}"
+REPO_ROOT="$SCRIPT_DIR"
+ENV_FILE="${ENV_FILE:-$REPO_ROOT/.env}"
 
 if [[ ! -f "$ENV_FILE" ]]; then
   echo "Error: env file not found at: $ENV_FILE" >&2
@@ -24,17 +24,6 @@ set -a
 source "$ENV_FILE"
 set +a
 
-if [[ -z "${BUSINESS_SERVICE_INTERNAL_URL:-}" \
-  || "$BUSINESS_SERVICE_INTERNAL_URL" == "http://backend:8000" \
-  || "$BUSINESS_SERVICE_INTERNAL_URL" == "http://business-service:8010" \
-  || "$BUSINESS_SERVICE_INTERNAL_URL" == "http://127.0.0.1:8010" ]]; then
-  export BUSINESS_SERVICE_INTERNAL_URL="http://127.0.0.1:8080"
-fi
-if [[ -z "${IDENTITY_SERVICE_INTERNAL_URL:-}" \
-  || "$IDENTITY_SERVICE_INTERNAL_URL" == "http://identity-service:8001" \
-  || "$IDENTITY_SERVICE_INTERNAL_URL" == "http://127.0.0.1:8001" ]]; then
-  export IDENTITY_SERVICE_INTERNAL_URL="http://127.0.0.1:8080"
-fi
 export WEBHOOK_HOST="${WEBHOOK_HOST:-0.0.0.0}"
 export WEBHOOK_PORT="${WEBHOOK_PORT:-8800}"
 if [[ -z "${VIOLA_API_BASE:-}" || "$VIOLA_API_BASE" == "http://viola-agent-serve:8900" ]]; then

@@ -143,25 +143,35 @@ VIOLA_WHATSAPP_BRIDGE_ENABLED=false   # 实验功能
 
 ### 阶段 1：删除业务代码
 
+> ✅ 2026-12-01 完成，在分支 `chore/phase-0-cleanup` 上（未推送）。
+
 （路径相对于新的根目录）
 
-- [ ] `main.py`：删除请假快捷回复和二维码、打卡链接、mutation guard、`BUSINESS_SERVICE_INTERNAL_URL` 发送者校验和 JWT 换取、报价单和邮件模板变量
-  - **必须保留**：Twilio 签名校验、入站去重、限流、媒体和语音消息处理（转写）、typing 提示、先返回 202 再在后台生成回复（Twilio 只等约 15 秒，不会等 LLM）
-- [ ] `viola/agent/loop.py`：删除 `BACKEND_BEARER`、`BUSINESS_SERVICE_INTERNAL_URL`、attendance 和 check_in_link 的特殊处理
-- [ ] `viola/config/loader.py`、`viola/agent/context.py`、`viola/cli/commands.py`、`viola/api/whatsapp_response_template.py`、`viola/utils/tenant_timezone.py`：删除对 identity 和 business service 的引用
-- [ ] `viola/providers/registry.py:455`：这一行只是被批量替换弄坏的注释，改回 `NVIDIA NIM (NVIDIA Inference Microservices)`
-- [ ] `viola/templates/SOUL.md`：改成通用人设。删除报价单、发票和"MCP 写操作"这些业务规则；默认回复语言不再写死粤语，改成读 `config.json`
-- [ ] `viola/templates/memory/MEMORY.md`：把"不要存储项目、客户、报价单"这段业务措辞改成通用说明
-- [ ] 删除测试：`test_leave_*`、`test_check_in_link_reply.py`、`tests/agent/test_backend_bearer.py`、`tests/runtime/test_template_variables.py`（测的是报价单模板变量）
-- [ ] `docker-compose.yml`：删除 Arteland MCP 的注释和相关变量（第 43–44 行附近）。compose 要到阶段 6 才重写，但下面的 grep 检查会先发现它
-- [ ] `start_webhook_local.sh`：删除对 `BUSINESS_SERVICE_INTERNAL_URL` 的检查（第 27–31 行）；阶段 2 删除 `main.py` 后，再决定这个脚本保留还是删除
-- [ ] 检查 `chatbot_audit_ctx.py`、`start_viola_local.sh`、`core_agent_lines.sh`，确认是否还需要
-- [ ] `grep -ri "ecogreen\|arteland\|leave_\|attendance\|quotation\|BUSINESS_SERVICE\|BACKEND_BEARER"` 结果为空（排除 `PLAN*.md`、`docs/`）
-- [ ] `ruff check viola/` 和 `pytest` 全部通过
+- [x] `main.py`：删除请假快捷回复和二维码、打卡链接、mutation guard、`BUSINESS_SERVICE_INTERNAL_URL` 发送者校验和 JWT 换取、报价单和邮件模板变量
+  - **已保留**：限流、媒体和语音消息处理（转写）、typing 提示、先返回 202 再在后台生成回复（Twilio 只等约 15 秒，不会等 LLM）
+  - **发现**：原来的 `main.py` 其实**没有** Twilio 签名校验，也**没有**按 MessageSid 去重，已移到阶段 2
+- [x] `viola/agent/loop.py`：删除 `BACKEND_BEARER`、`BUSINESS_SERVICE_INTERNAL_URL`、attendance 和 check_in_link 的特殊处理
+- [x] `viola/config/loader.py`、`viola/agent/context.py`、`viola/cli/commands.py`、`viola/api/whatsapp_response_template.py`：删除对 identity 和 business service 的引用；`viola/utils/tenant_timezone.py`（从 identity service 读时区）整个删除
+- [x] 删除 MCP fragment 自动注册机制（`viola/mcp_fragments.py` 和 `loader.py`、`context.py` 里的相关代码）：它会自动注册已安装包声明的 stdio MCP，只有 HR 包在用，而且和阶段 5"stdio MCP 必须显式列出"冲突
+- [x] `context.py`：删除根据 HR MCP 生成的业务提示词（领域表、CRUD 规则、粤语默认）以及写入 workspace `SOUL.md` 的生成段落，换成一段通用的渠道说明
+- [x] 补救阶段 0 的遗漏：agent 依赖 `packages/redis` 里的 `redis_runtime`（阶段 0 的检查命令在 zsh 下报错，结果为空，被误判为"没有依赖"）。已把它放进 `viola/infra/redis/runtime/`，并删除 `pyproject.toml` 里的路径依赖
+- [x] `viola/providers/registry.py:455`：这一行只是被批量替换弄坏的注释，改回 `NVIDIA NIM (NVIDIA Inference Microservices)`
+- [x] `viola/templates/SOUL.md`：改成通用人设。删除报价单、发票和"MCP 写操作"这些业务规则；默认回复语言不再写死粤语，改成读 `config.json`
+- [x] `viola/templates/memory/MEMORY.md`：把"不要存储项目、客户、报价单"这段业务措辞改成通用说明
+- [x] 删除测试：`test_leave_*`、`test_check_in_link_reply.py`、`tests/agent/test_backend_bearer.py`、`tests/runtime/test_template_variables.py`（测的是报价单模板变量）、`tests/utils/test_tenant_timezone.py`、`tests/test_billing.py`（测的是旧计费 API，已经和 WIP 代码对不上，阶段 2 重写）
+- [x] `Dockerfile`、`docker-compose.yml`、`.dockerignore`、`start_*_local.sh`：修正搬目录后失效的路径，删除 HR MCP 包的安装步骤；`README.md` 换成简短的占位版本（阶段 6 重写）
+- [x] `docker-compose.yml`：删除 Arteland MCP 的注释和相关变量（第 43–44 行附近）。compose 要到阶段 6 才重写，但下面的 grep 检查会先发现它
+- [x] `start_webhook_local.sh`：删除对 `BUSINESS_SERVICE_INTERNAL_URL` 的检查（第 27–31 行）；阶段 2 删除 `main.py` 后，再决定这个脚本保留还是删除
+- [x] 检查 `chatbot_audit_ctx.py`、`start_viola_local.sh`、`core_agent_lines.sh`：`chatbot_audit_ctx.py` 已无调用方，删除；另外两个保留
+- [x] `grep -ri "ecogreen\|arteland\|leave_\|attendance\|quotation\|BUSINESS_SERVICE\|BACKEND_BEARER"` 结果为空（排除 `PLAN*.md`、`docs/`）
+- [ ] `ruff check viola/` 和 `pytest` 全部通过 —— **部分完成**：
+  - ruff：49 个错误，和阶段 1 之前完全一样（都是旧问题），阶段 1 没有新增；清理放到阶段 2
+  - pytest：77 通过、6 失败、2 个文件无法导入。6 个失败在阶段 1 之前就存在（`/new` 不清空 session、UniAPI base URL 环境变量）；2 个无法导入来自未完成的计费代码（`llm_end_user`）。都放到阶段 2
 
 ### 阶段 2：进程、配置、Redis 与计费
 
 - [ ] **单进程**：把 Twilio webhook 从 `main.py`（FastAPI）移植成 `viola serve` 里的 aiohttp 路由 `/twilio/webhook`（新文件 `viola/api/twilio_webhook.py`）；删除 `main.py` 和对 `viola serve` 的 HTTP 自调用；去掉 FastAPI 依赖
+- [ ] **补上原来就没有的安全措施**（阶段 1 发现）：Twilio 签名校验（`X-Twilio-Signature`）和按 `MessageSid` 去重（Redis，TTL 例如 24 小时）
 - [ ] **启动日志**写明运行的是哪个入口（`viola serve` 还是 `viola gateway`），以及监听地址
 - [ ] **配置**：
   - [ ] 用一个 Pydantic `Settings` 读取 `.env`，合并 `main.py` 里原来那套 `Settings`；按"配置分工"把 `.env` 的值映射进现有的 `viola/config/schema.py`；启动时检查配置，缺什么直接报出来
@@ -177,7 +187,9 @@ VIOLA_WHATSAPP_BRIDGE_ENABLED=false   # 实验功能
   - [ ] `enabled()` 改为检查 `LLM_API_KEY_ID`（兼容 `OPENROUTER_API_KEY_ID`）
   - [ ] `provider` 字段跟随 `LLM_PROVIDER`
   - [ ] 计费 `user_id` 由服务端决定，带渠道前缀：WhatsApp `wa:<E.164>`，portal `portal:<user>`。未认证请求里的 `user` 一律忽略
-- [ ] 更新 `tests/test_billing.py`，并为 webhook 补上测试（验签、去重、202）
+- [ ] 重写 `tests/test_billing.py`（旧文件测的是旧 API，阶段 1 已删除），并为 webhook 补上测试（验签、去重、202）
+- [ ] 修好阶段 1 之前就失败的 6 个测试：`tests/command/test_new_session.py`（3 个，`/new` 没有清空 session）、`tests/config/test_loader_env.py`（3 个，UniAPI base URL 的环境变量处理）
+- [ ] 清理 ruff 的 49 个旧错误（20 个可自动修复；`viola/cli/commands.py` 里 17 个 E402 需要看是否有意为之），之后 `ruff check viola/` 全部通过
 - [ ] pip extras：只保留 `twilio`（Twilio SDK）；删除 `whatsapp_webhook`、`api`（aiohttp 改成核心依赖）
 
 ### 阶段 3：功能开关

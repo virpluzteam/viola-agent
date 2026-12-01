@@ -4,8 +4,6 @@ Environment (typical):
   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN
   TWILIO_WHATSAPP_NUMBER — sender when MESSAGING_SERVICE_SID is not set
   MESSAGING_SERVICE_SID — preferred sender
-  BUSINESS_SERVICE_INTERNAL_URL — optional **public** ``https://...`` base for outbound ``status_callback``. Omit locally.
-    Invalid or internal URLs trigger Twilio **21609**.
 """
 
 from __future__ import annotations
@@ -76,7 +74,6 @@ messaging_service_sid = os.getenv("MESSAGING_SERVICE_SID") or os.getenv("TWILIO_
 def _resolve_messaging_service_sid(webhook_messaging_service_sid: str | None = None) -> str | None:
     raw = (webhook_messaging_service_sid or messaging_service_sid or "").strip()
     return raw or None
-arteland_api_base_url = os.getenv("BUSINESS_SERVICE_INTERNAL_URL")
 
 MAX_TWILIO_MSG_LENGTH = 1500
 MAX_RETRY_ATTEMPTS = 3

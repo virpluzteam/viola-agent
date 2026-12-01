@@ -7,8 +7,8 @@ fi
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
-ENV_FILE="${ENV_FILE:-$REPO_ROOT/infra/deployment/.env}"
+REPO_ROOT="$SCRIPT_DIR"
+ENV_FILE="${ENV_FILE:-$REPO_ROOT/.env}"
 
 if [[ ! -f "$ENV_FILE" ]]; then
   echo "Error: env file not found at: $ENV_FILE" >&2
@@ -41,13 +41,7 @@ cd "$SCRIPT_DIR"
 
 if ! poetry run python -c "from viola.cli.commands import app" >/dev/null 2>&1; then
   echo "Installing Viola and its runtime dependencies into Poetry env..."
-  poetry run pip install ../../packages/redis -e .
-fi
-
-if ! poetry run python -c "import importlib.util as u; raise SystemExit(0 if u.find_spec('identity_mcp') else 1)" >/dev/null 2>&1 \
-  || ! poetry run python -c "import importlib.util as u; raise SystemExit(0 if u.find_spec('hr_mcp') else 1)" >/dev/null 2>&1; then
-  echo "Installing local MCP packages into Poetry env..."
-  poetry run pip install ../../packages/redis ../../packages/mcp-common ../mcp/identity-service ../mcp/hr-service
+  poetry run pip install -e .
 fi
 
 echo "Starting Viola on http://127.0.0.1:${VIOLA_PORT}"

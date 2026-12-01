@@ -511,9 +511,7 @@ def _load_runtime_config(config: str | None = None, workspace: str | None = None
     _warn_deprecated_config_keys(config_path)
     if workspace:
         loaded.agents.defaults.workspace = workspace
-    from viola.utils.tenant_timezone import apply_tenant_timezone_from_identity
-
-    return apply_tenant_timezone_from_identity(loaded)
+    return loaded
 
 
 def _warn_deprecated_config_keys(config_path: Path | None) -> None:
@@ -847,8 +845,8 @@ def serve(
             )
         if not configured:
             console.print(
-                "[yellow]![/yellow] No MCP servers configured. For ARTELAND, set "
-                "BUSINESS_SERVICE_INTERNAL_URL in the container environment."
+                "[dim]No MCP servers configured (add them under tools.mcpServers "
+                "in config.json).[/dim]"
             )
 
     async def on_cleanup(_app):

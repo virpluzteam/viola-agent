@@ -1,7 +1,7 @@
 x-common-config: &common-config
   build:
-    context: ../..
-    dockerfile: agentic-ai/viola-agent/Dockerfile
+    context: .
+    dockerfile: Dockerfile
   volumes:
     - ~/.viola:/home/viola/.viola
   cap_drop:
@@ -38,10 +38,8 @@ services:
     ports:
       - 127.0.0.1:8900:8900
     environment:
-      # Force all business entity writes through MCP (projects_create etc.).
+      # Route durable writes through MCP tools instead of exec / workspace files.
       TOOL_PERSISTENCE_VIA_MCP_ONLY: "true"
-      # Arteland MCP: BUSINESS_SERVICE_INTERNAL_URL; token enables projects CRUD + all_users, clients MCP, quotations MCP.
-      # VIOLA_TOOLS_ARTELAND_PROJECTS_MCP / _CLIENTS_MCP / _QUOTATIONS_MCP / _INVOICES_MCP=false to disable each server.
     deploy:
       resources:
         limits:

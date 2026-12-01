@@ -10,7 +10,7 @@ import pydantic
 from loguru import logger
 from pydantic import BaseModel
 
-from viola.config.schema import Config, MCPServerConfig
+from viola.config.schema import Config
 from viola.providers.registry import normalize_uniapi_api_base
 from viola.providers.transcription import TRANSCRIPTION_PROVIDERS
 
@@ -29,85 +29,6 @@ def get_config_path() -> Path:
     if _current_config_path:
         return _current_config_path
     return Path.home() / ".viola" / "config.json"
-
-
-def _mcp_base_url() -> str:
-    """Docker-internal backend URL for MCP stdio servers (not the public nginx URL)."""
-    raw = os.environ.get("BUSINESS_SERVICE_INTERNAL_URL", "http://127.0.0.1:8080").strip().rstrip("/")
-    if raw:
-        return raw
-    return "http://127.0.0.1:8080"
-
-
-def _identity_mcp_base_url() -> str:
-    """Docker-internal identity URL for MCP stdio servers."""
-    raw = os.environ.get("IDENTITY_SERVICE_INTERNAL_URL", "http://127.0.0.1:8080").strip().rstrip("/")
-    if raw:
-        return raw
-    return "http://127.0.0.1:8080"
-
-
-
-def _load_mcp_fragment() -> dict[str, Any]:
-    """Load MCP server definitions from installed fragment entry points.
-
-    Returns an empty dict when no MCP packages are installed, so viola-agent
-    works standalone.
-    """
-    from viola.mcp_fragments import load_mcp_fragments
-
-    return load_mcp_fragments()
-
-
-def _resolve_fragment_env(raw_env: dict[str, str]) -> dict[str, str]:
-    """Resolve ``${VAR}`` placeholders in a fragment env dict.
-
-    ``BUSINESS_SERVICE_INTERNAL_URL`` uses ``_mcp_base_url()`` for its default fallback.
-    Other vars are taken directly from the process environment; absent vars are skipped
-    so unset optional secrets (e.g. ``INTERNAL_SECRET``) are not passed as empty strings.
-    ``PUBLIC_URL`` is appended when set, regardless of whether it appears in the fragment.
-    """
-    resolved: dict[str, str] = {}
-    for key, value in raw_env.items():
-        m = re.fullmatch(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", value)
-        if m:
-            var_name = m.group(1)
-            if var_name == "BUSINESS_SERVICE_INTERNAL_URL":
-                resolved[key] = _mcp_base_url()
-            elif var_name == "IDENTITY_SERVICE_INTERNAL_URL":
-                resolved[key] = _identity_mcp_base_url()
-            else:
-                v = os.environ.get(var_name, "").strip()
-                if v:
-                    resolved[key] = v
-        else:
-            resolved[key] = value
-    public = os.environ.get("PUBLIC_URL", "").strip().rstrip("/")
-    if public and "PUBLIC_URL" not in resolved:
-        resolved["PUBLIC_URL"] = public
-    return resolved
-
-
-def _apply_backend_mcp_from_fragment(config: Config) -> None:
-
-    fragment = _load_mcp_fragment()
-    for server_name, server_cfg in fragment.items():
-        opt_out_var = f"VIOLA_TOOLS_{server_name.upper().replace('-', '_')}_MCP"
-        if os.environ.get(opt_out_var, "").strip().lower() in ("0", "false", "no", "off"):
-            continue
-
-        env = _resolve_fragment_env(server_cfg.get("env", {}))
-        base = env.get("BUSINESS_SERVICE_INTERNAL_URL", _mcp_base_url())
-        logger.info("Registering {} MCP (stdio) → {!r}", server_name, base)
-
-        config.tools.mcp_servers[server_name] = MCPServerConfig(
-            type=server_cfg.get("type", "stdio"),
-            command=server_cfg.get("command", "python3"),
-            args=server_cfg.get("args", []),
-            env=env,
-            tool_timeout=server_cfg.get("toolTimeout", 120),
-            enabled_tools=server_cfg.get("enabledTools", []),
-        )
 
 
 # Required config fields (no schema default) and the env vars that can supply them.
@@ -240,7 +161,6 @@ def load_config(config_path: Path | None = None) -> Config:
     _validate_transcription_provider(config)
     _apply_providers_env_overrides(config)
     _apply_agent_defaults_env_overrides(config)
-    _apply_backend_mcp_from_fragment(config)
     _apply_tools_env_overrides(config)
     _apply_api_env_overrides(config)
     _apply_ssrf_whitelist(config)
@@ -284,7 +204,7 @@ def _apply_tools_env_overrides(config: Config) -> None:
     if config.tools.persistence_via_mcp_only:
         logger.info(
             "tools.persistenceViaMcpOnly: exec, workspace write tools, and Dream file edits are off; "
-            "persist via MCP (e.g. Arteland projects MCP)."
+            "persist via MCP tools."
         )
 
 

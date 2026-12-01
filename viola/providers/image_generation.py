@@ -13,7 +13,7 @@ from viola.providers.registry import find_by_name
 from viola.utils.helpers import detect_image_mime
 
 _OPENROUTER_ATTRIBUTION_HEADERS = {
-    "HTTP-Referer": "https://github.com/virpluzteam/ARTELAND.git",
+    "HTTP-Referer": "https://github.com/virpluzteam/viola-agent",
     "X-OpenRouter-Title": "viola-agent",
     "X-OpenRouter-Categories": "viola-agent",
 }

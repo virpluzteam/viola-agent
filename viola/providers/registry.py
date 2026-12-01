@@ -452,7 +452,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         is_local=True,
         default_api_base="http://localhost:8015/v3",
     ),
-    # === NVIDIA NIM (NVIDIA Inference EcoGreenGroup) =======================
+    # === NVIDIA NIM (NVIDIA Inference Microservices) =====================
     # Keys start with "nvapi-", base URL at integrate.api.nvidia.com
     ProviderSpec(
         name="nvidia",

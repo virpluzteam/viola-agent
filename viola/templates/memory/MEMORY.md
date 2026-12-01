@@ -4,7 +4,7 @@ This file stores important information that should persist across sessions.
 
 ## Restriction
 
-Do not store business records here. Projects, clients, quotations, orders, and any transactional data must be persisted in the database via MCP/API tools only.
+Keep this file for durable facts about the user and how they like to work. Do not use it as a database: records that belong in an external system should be saved through the tools configured for that system.
 
 ## User Information
 

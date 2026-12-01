@@ -318,6 +318,7 @@ VIOLA_HEARTBEAT_ENABLED=false
 > - **CI**（`ci.yml`）：ruff 改为完整的 `ruff check viola/`（原来只查 `F`）；pytest 的 Python 矩阵改为 3.11–3.13（原来含 3.14，但 `requires-python` 是 `<3.14`，装不上）；去掉 `libolm-dev`；新增 gitleaks 全历史扫描（误报放 `.gitleaksignore`）、构建 wheel 并检查能安装运行、构建镜像并跑冒烟测试（`.github/scripts/smoke-image.sh`：`/health` 200、`/v1/models` 无 key 401 / 有 key 200、未签名 webhook 403）
 > - **发布**（`release.yml`，推送 `v*` tag 触发）：检查 tag 和 `pyproject.toml` 的版本一致 → 跑完整 CI → PyPI（trusted publishing，不存 token）和多架构镜像并行发布 → 创建 GitHub release 并附上 wheel 和 sdist。镜像在同一个 commit 上重新构建 wheel，内容和发布到 PyPI 的一致
 > - gitleaks 本地扫描全部历史（含所有分支）：只有一个误报（README 示例里的 `idempotency_key`），已加入 `.gitleaksignore`
+> - 2026-12-01 补充：支持 Python 3.14（`requires-python` 改为 `>=3.11,<3.15`，加 3.14 classifier，CI 矩阵加 3.14；PR 跑 3.11 和 3.14）。本机用 Python 3.14.3 装好全部依赖（含 `[twilio]` 和 dev），334 个测试全部通过，没有 3.14 特有的弃用警告。Docker 镜像仍然用 Python 3.12
 > - 顺带：`viola/__init__.py` 按新包名读版本；`update-setup` skill、bug report 模板改为新包名和现有渠道
 
 - [x] Docker 镜像（多架构：amd64 / arm64），推送到 GHCR

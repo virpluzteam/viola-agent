@@ -5,7 +5,7 @@ agent. One deployment serves one company.
 
 You need:
 
-- A server with Docker and Docker Compose v2 (`docker compose version`). Or Python 3.11+
+- A server with Docker and Docker Compose v2 (`docker compose version`). Or Python 3.11–3.14
   if you want to run without Docker; see [Running without Docker](#running-without-docker).
 - A **Twilio** account with a WhatsApp sender (the Twilio WhatsApp sandbox is fine for a
   first test).

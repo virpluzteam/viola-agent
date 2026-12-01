@@ -20,7 +20,7 @@ MAX_FILE_SIZE = DEFAULT_MAX_BYTES
 _DATA_URL_RE = re.compile(r"^data:([^;]+);base64,(.+)$", re.DOTALL)
 
 
-class FileSizeExceeded(Exception):
+class FileSizeExceededError(Exception):
     """Raised when a decoded payload exceeds the caller's size limit."""
 
 
@@ -33,7 +33,7 @@ def save_base64_data_url(
     """Decode a ``data:<mime>;base64,<payload>`` URL and persist it.
 
     Returns the absolute path on success, ``None`` when the URL shape or the
-    base64 payload itself is malformed. Raises :class:`FileSizeExceeded`
+    base64 payload itself is malformed. Raises :class:`FileSizeExceededError`
     when the decoded payload is larger than ``max_bytes`` (default 10 MB).
     """
     m = _DATA_URL_RE.match(data_url)
@@ -46,7 +46,7 @@ def save_base64_data_url(
         return None
     limit = DEFAULT_MAX_BYTES if max_bytes is None else max_bytes
     if len(raw) > limit:
-        raise FileSizeExceeded(f"File exceeds {limit // (1024 * 1024)}MB limit")
+        raise FileSizeExceededError(f"File exceeds {limit // (1024 * 1024)}MB limit")
     ext = mimetypes.guess_extension(mime_type) or ".bin"
     filename = f"{uuid.uuid4().hex[:12]}{ext}"
     dest = media_dir / safe_filename(filename)

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import importlib.util
 import json
 import os
 import secrets
@@ -18,10 +17,9 @@ from urllib.parse import urlparse
 import httpx
 import json_repair
 from loguru import logger
-
 from openai import AsyncOpenAI
 
-from viola.providers.base import LLMProvider, LLMResponse, ToolCallRequest, llm_end_user
+from viola.providers.base import LLMProvider, LLMResponse, ToolCallRequest
 from viola.utils.helpers import looks_like_html_response
 
 if TYPE_CHECKING:
@@ -213,6 +211,22 @@ def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any
             merged[key] = value
     return merged
 
+
+
+def _with_upstream_ids(response: LLMResponse, raw: list[Any]) -> LLMResponse:
+    """Copy the upstream response id and model onto *response* (used by billing)."""
+    for item in raw:
+        if isinstance(item, dict):
+            rid, model = item.get("id"), item.get("model")
+        else:
+            rid, model = getattr(item, "id", None), getattr(item, "model", None)
+        if response.response_id is None and isinstance(rid, str) and rid:
+            response.response_id = rid
+        if response.model is None and isinstance(model, str) and model:
+            response.model = model
+        if response.response_id and response.model:
+            break
+    return response
 
 class OpenAICompatProvider(LLMProvider):
     """OpenRouter-oriented OpenAI-compatible chat (Chat Completions API).
@@ -480,10 +494,6 @@ class OpenAICompatProvider(LLMProvider):
             "messages": prepared,
         }
 
-        end_user = llm_end_user.get()
-        if end_user:
-            kwargs["user"] = end_user[:128]
-
         # GPT-5 and reasoning models (o1/o3/o4) reject temperature when
         # reasoning_effort is active.  Only include it when safe.
         if self._supports_temperature(model_name, reasoning_effort):
@@ -673,7 +683,7 @@ class OpenAICompatProvider(LLMProvider):
             return LLMResponse(
                 content=(
                     "Error: upstream API returned an HTML page instead of a model response. "
-                    "For UniAPI, api_base must be https://openrouter.ai/api/v1."
+                    "For UniAPI, api_base must be https://hk.uniapi.io/v1."
                 ),
                 finish_reason="error",
             )
@@ -1012,7 +1022,8 @@ class OpenAICompatProvider(LLMProvider):
                 messages, tools, model, max_tokens, temperature,
                 reasoning_effort, tool_choice,
             )
-            return self._parse(await self._client.chat.completions.create(**kwargs))
+            raw = await self._client.chat.completions.create(**kwargs)
+            return _with_upstream_ids(self._parse(raw), [raw])
         except Exception as e:
             return self._handle_error(e, spec=self._spec, api_base=self.api_base)
 
@@ -1051,7 +1062,7 @@ class OpenAICompatProvider(LLMProvider):
                     text = getattr(chunk.choices[0].delta, "content", None)
                     if text:
                         await on_content_delta(text)
-            return self._parse_chunks(chunks)
+            return _with_upstream_ids(self._parse_chunks(chunks), chunks)
         except asyncio.TimeoutError:
             return LLMResponse(
                 content=(

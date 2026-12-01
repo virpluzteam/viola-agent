@@ -309,7 +309,6 @@ def generated_attachment_paths_from_messages(
 
     for message in messages:
         role = message.get("role")
-        name = message.get("name")
         if role == "assistant":
             payload = _extract_text_payload(message.get("content"))
         else:

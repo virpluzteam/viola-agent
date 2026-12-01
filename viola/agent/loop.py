@@ -22,7 +22,7 @@ from viola.agent.context import ContextBuilder, api_channel_hidden_tools
 from viola.agent.hook import AgentHook, CompositeHook
 from viola.agent.memory import Consolidator, Dream
 from viola.agent.progress_hook import AgentProgressHook
-from viola.agent.runner import AgentRunner, AgentRunSpec, _MAX_INJECTIONS_PER_TURN
+from viola.agent.runner import _MAX_INJECTIONS_PER_TURN, AgentRunner, AgentRunSpec
 from viola.agent.subagent import SubagentManager
 from viola.agent.tools.file_state import FileStateStore, bind_file_states, reset_file_states
 from viola.agent.tools.message import MessageTool
@@ -30,21 +30,27 @@ from viola.agent.tools.registry import ToolRegistry
 from viola.agent.tools.self import MyTool
 from viola.bus.events import InboundMessage, OutboundMessage
 from viola.bus.queue import MessageBus
-from viola.command import CommandContext, CommandRouter, is_new_session_command, register_builtin_commands
+from viola.command import (
+    CommandContext,
+    CommandRouter,
+    is_new_session_command,
+    register_builtin_commands,
+)
 from viola.config.schema import AgentDefaults, ModelPresetConfig
 from viola.providers.base import LLMProvider
 from viola.providers.factory import ProviderSnapshot
 from viola.session.manager import Session, SessionManager
 from viola.utils.artifacts import generated_attachment_paths_from_messages
 from viola.utils.document import extract_documents, is_audio_media
-from viola.utils.helpers import ensure_dir
-from viola.utils.helpers import image_placeholder_text
-from viola.utils.helpers import safe_filename
-from viola.utils.helpers import sync_workspace_templates
+from viola.utils.helpers import (
+    ensure_dir,
+    image_placeholder_text,
+    safe_filename,
+    sync_workspace_templates,
+)
 from viola.utils.helpers import truncate_text as truncate_text_fn
-from viola.utils.runtime import EMPTY_FINAL_RESPONSE_MESSAGE
 from viola.utils.llm_runtime import LLMRuntime
-
+from viola.utils.runtime import EMPTY_FINAL_RESPONSE_MESSAGE
 
 if TYPE_CHECKING:
     from viola.config.schema import (
@@ -95,17 +101,6 @@ def _transcription_settings_from_config(config: Any) -> tuple[str, str, str, str
     provider = ch.transcription_provider
     key, base = resolve_transcription_credentials(getattr(config, "providers", None), provider)
     return provider, key, base, ch.transcription_language, ch.transcription_model
-
-
-class TurnState(Enum):
-    RESTORE = auto()
-    COMPACT = auto()
-    COMMAND = auto()
-    BUILD = auto()
-    RUN = auto()
-    SAVE = auto()
-    RESPOND = auto()
-    DONE = auto()
 
 
 @dataclass
@@ -1569,6 +1564,10 @@ class AgentLoop:
                 bucket = stt_usage.setdefault(model, {})
                 for key, value in usage.items():
                     bucket[key] = bucket.get(key, 0) + int(value)
+            if usage and model:
+                from viola import billing
+
+                await billing.record_llm_usage(usage=dict(usage), model=model)
             return text
         except Exception:
             logger.exception("Audio transcription failed for {}", file_path)

@@ -50,5 +50,4 @@ echo "Press Ctrl+C to stop."
 exec poetry run viola serve \
   --host "$VIOLA_HOST" \
   --port "$VIOLA_PORT" \
-  -w "${VIOLA_WORKSPACE:-$HOME/.viola/workspace}" \
   --verbose

@@ -150,12 +150,12 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
     ProviderSpec(
         name="uniapi",
         keywords=("uniapi",),
-        env_key="OPENROUTER_API_KEY",
+        env_key="UNI_API_KEY",
         display_name="UniAPI",
         backend="openai_compat",
         is_gateway=True,
         detect_by_base_keyword="uniapi",
-        default_api_base="https://openrouter.ai/api/v1",
+        default_api_base="https://hk.uniapi.io/v1",
         model_api_bases=(
             ("claude", "https://hk.uniapi.io/claude"),
             ("anthropic", "https://hk.uniapi.io/claude"),
@@ -488,7 +488,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
 
 
 # OpenAI-compatible chat completions (not Anthropic-native /claude).
-_UNIAPI_OPENAI_COMPAT_BASE = "https://openrouter.ai/api/v1"
+_UNIAPI_OPENAI_COMPAT_BASE = "https://hk.uniapi.io/v1"
 
 
 def normalize_uniapi_api_base(raw: str) -> str:

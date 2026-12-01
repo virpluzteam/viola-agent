@@ -16,6 +16,12 @@ if TYPE_CHECKING:
     from viola.agent.tools.web import WebToolsConfig
 
 
+def _default_workspace() -> str:
+    from viola.config.paths import default_workspace_path
+
+    return str(default_workspace_path())
+
+
 class Base(BaseModel):
     """Base model that accepts both camelCase and snake_case keys."""
 
@@ -110,7 +116,7 @@ class ModelPresetConfig(Base):
 class AgentDefaults(Base):
     """Default agent configuration."""
 
-    workspace: str = "~/.viola/workspace"
+    workspace: str = Field(default_factory=_default_workspace)  # $VIOLA_DATA_DIR/workspace
     model_preset: str | None = None  # Active preset name — takes precedence over fields below
     model: str  # LLM model name (e.g. "anthropic/claude-haiku-4.5")
     provider: str = (

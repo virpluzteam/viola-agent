@@ -832,8 +832,8 @@ class Dream:
     def _build_tools(self) -> ToolRegistry:
         """Build a minimal tool registry for the Dream agent."""
         from viola.agent.skills import BUILTIN_SKILLS_DIR
-        from viola.agent.tools.file_state import FileStates
         from viola.agent.tools.dream_workspace_tools import ReadFileTool
+        from viola.agent.tools.file_state import FileStates
 
         tools = ToolRegistry()
         workspace = self.store.workspace

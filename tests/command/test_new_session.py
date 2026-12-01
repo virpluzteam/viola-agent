@@ -75,6 +75,7 @@ async def test_cmd_new_clears_session_messages_and_metadata(tmp_path) -> None:
     loop._schedule_background = MagicMock()
     loop.auto_compact = MagicMock(_summaries={}, _archiving=set())
     loop.bus = MagicMock(publish_outbound=AsyncMock())
+    loop.runtime_for_session_key = MagicMock(return_value=loop)
 
     msg = InboundMessage(channel="cli", sender_id="user", chat_id="test", content="/new")
     ctx = CommandContext(msg=msg, session=None, key="cli:test", raw="/new", loop=loop)
@@ -107,6 +108,7 @@ async def test_cmd_new_clears_auto_compact_summary_cache(tmp_path) -> None:
         _archiving={"cli:test"},
     )
     loop.bus = MagicMock(publish_outbound=AsyncMock())
+    loop.runtime_for_session_key = MagicMock(return_value=loop)
 
     msg = InboundMessage(
         channel="cli", sender_id="user", chat_id="test", content="start fresh",
@@ -128,7 +130,6 @@ def test_extract_body_line_strips_metadata_headers() -> None:
     whatsapp_new = (
         "[User profile name: Jing Wang]\n"
         "[Sender mobile_digits: 85212345678]\n"
-        "[Backend-Bearer: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...]\n"
         "/new"
     )
     assert _extract_body_line(whatsapp_new) == "/new"
@@ -153,11 +154,11 @@ async def test_cmd_new_fires_with_metadata_prefix(tmp_path) -> None:
     loop._schedule_background = MagicMock()
     loop.auto_compact = MagicMock(_summaries={}, _archiving=set())
     loop.bus = MagicMock(publish_outbound=AsyncMock())
+    loop.runtime_for_session_key = MagicMock(return_value=loop)
 
     whatsapp_payload = (
         "[User profile name: Jing Wang]\n"
         "[Sender mobile_digits: 85200000000]\n"
-        "[Backend-Bearer: eyJtoken]\n"
         "/new"
     )
     msg = InboundMessage(

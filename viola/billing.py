@@ -5,13 +5,17 @@ local SQLite outbox first, then POSTed to ``/api/v1/billing/usage``. Records
 survive billing-service downtime and are retried with the same idempotency key.
 Billing never raises into the agent.
 
-Enabled only when all of these are set:
+Enabled only when all of these are set (see :class:`viola.settings.Settings`):
     BILLING_SERVICE_URL, BILLING_SERVICE_TOKEN, BILLING_TENANT_ID,
-    BILLING_CONSUMER, OPENROUTER_API_KEY_ID
+    BILLING_CONSUMER, LLM_API_KEY_ID (legacy: OPENROUTER_API_KEY_ID)
+The reported ``provider`` follows LLM_PROVIDER (openrouter / uniapi).
 Optional:
-    BILLING_PROVIDER       provider name reported to billing (default: openrouter)
-    BILLING_OUTBOX_PATH    SQLite outbox path (default: ~/.viola/billing_outbox.db)
+    BILLING_OUTBOX_PATH    SQLite outbox path (default: $VIOLA_DATA_DIR/billing_outbox.db)
     BILLING_FLUSH_INTERVAL_S  background resend interval (default: 60)
+
+Who is billed is decided by the server, never by request bodies: the HTTP layer calls
+:func:`set_billing_context` with a channel-prefixed user (``wa:<E.164>``,
+``portal:<user>``). Calls made outside a request (cron, Dream) are billed to ``system``.
 """
 
 from __future__ import annotations
@@ -31,6 +35,8 @@ from typing import Any
 import httpx
 from loguru import logger
 
+from viola.settings import Settings, get_settings
+
 _USAGE_PATH = "/api/v1/billing/usage"
 
 
@@ -44,6 +50,7 @@ billing_context: ContextVar[BillingContext | None] = ContextVar("billing_context
 
 
 def set_billing_context(user_id: str, conversation_id: str) -> None:
+    """Bill LLM calls made in the current task (and tasks it starts) to *user_id*."""
     billing_context.set(BillingContext(user_id=user_id, conversation_id=conversation_id))
 
 
@@ -51,30 +58,41 @@ def _env(name: str) -> str:
     return (os.environ.get(name) or "").strip()
 
 
+def _settings() -> Settings:
+    return get_settings()
+
+
 def enabled() -> bool:
-    return all(
-        _env(n)
-        for n in (
-            "BILLING_SERVICE_URL",
-            "BILLING_SERVICE_TOKEN",
-            "BILLING_TENANT_ID",
-            "BILLING_CONSUMER",
-            "OPENROUTER_API_KEY_ID",
-        )
-    )
+    return _settings().billing_enabled
 
 
-def _consumer() -> str:
+def _consumer(raw: str) -> str:
     """Billing requires a lowercase slug."""
-    raw = _env("BILLING_CONSUMER").lower()
-    return re.sub(r"[^a-z0-9]+", "-", raw).strip("-")
+    return re.sub(r"[^a-z0-9]+", "-", raw.lower()).strip("-")
 
 
 def outbox_path() -> Path:
     raw = _env("BILLING_OUTBOX_PATH")
-    path = Path(raw).expanduser() if raw else Path.home() / ".viola" / "billing_outbox.db"
+    if raw:
+        path = Path(raw).expanduser()
+    else:
+        from viola.config.paths import default_data_dir
+
+        path = default_data_dir() / "billing_outbox.db"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def usage_totals(usage: dict[str, Any] | None) -> tuple[int, int, int, int]:
+    """``(prompt, completion, cached, total)`` token counts from a usage dict."""
+    usage = usage or {}
+    prompt = int(usage.get("prompt_tokens") or 0)
+    completion = int(usage.get("completion_tokens") or 0)
+    cached = int(usage.get("cached_tokens") or 0)
+    total = int(usage.get("total_tokens") or 0)
+    if total <= 0:
+        total = prompt + completion
+    return prompt, completion, cached, total
 
 
 def _db() -> sqlite3.Connection:
@@ -110,12 +128,12 @@ def _reject(key: str, error: str) -> None:
         db.execute("UPDATE outbox SET rejected = 1, error = ? WHERE key = ?", (error, key))
 
 
-async def _send(client: httpx.AsyncClient, key: str, body: str) -> bool:
+async def _send(client: httpx.AsyncClient, settings: Settings, key: str, body: str) -> bool:
     """Send one saved record. Returns False if the service is unavailable."""
     try:
         r = await client.post(
-            _env("BILLING_SERVICE_URL").rstrip("/") + _USAGE_PATH,
-            headers={"X-Service-Token": _env("BILLING_SERVICE_TOKEN")},
+            settings.billing_service_url.rstrip("/") + _USAGE_PATH,
+            headers={"X-Service-Token": settings.billing_service_token},
             content=body,
             timeout=5,
         )
@@ -141,7 +159,8 @@ _background: set[asyncio.Task] = set()
 async def flush(limit: int = 20) -> None:
     """Send records that are still waiting. Safe to call at any time."""
     global _flush_lock
-    if not enabled():
+    settings = _settings()
+    if not settings.billing_enabled:
         return
     if _flush_lock is None:
         _flush_lock = asyncio.Lock()
@@ -152,7 +171,7 @@ async def flush(limit: int = 20) -> None:
                 return
             async with httpx.AsyncClient() as client:
                 for key, body in rows:
-                    if not await _send(client, key, body):
+                    if not await _send(client, settings, key, body):
                         break
         except Exception:
             logger.exception("billing flush failed")
@@ -171,13 +190,6 @@ def _ensure_flusher() -> None:
         _flusher_task = asyncio.get_running_loop().create_task(_periodic_flush())
 
 
-def _total_tokens(usage: dict[str, int]) -> int:
-    total = int(usage.get("total_tokens") or 0)
-    if total <= 0:
-        total = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
-    return total
-
-
 async def record_llm_usage(
     *,
     usage: dict[str, int],
@@ -186,20 +198,21 @@ async def record_llm_usage(
 ) -> None:
     """Save one successful LLM call to the outbox and send it in the background."""
     try:
-        if not enabled():
+        settings = _settings()
+        if not settings.billing_enabled:
             return
-        total = _total_tokens(usage or {})
+        total = usage_totals(usage)[3]
         if total <= 0 or not model:
             return
         ctx = billing_context.get() or BillingContext("system", "system")
         call_id = response_id or f"viola-{uuid.uuid4()}"
         body = {
-            "tenant_id": _env("BILLING_TENANT_ID"),
-            "consumer": _consumer(),
-            "key_id": _env("OPENROUTER_API_KEY_ID"),
+            "tenant_id": settings.billing_tenant_id,
+            "consumer": _consumer(settings.billing_consumer),
+            "key_id": settings.llm_api_key_id,
             "idempotency_key": call_id,
             "user_id": ctx.user_id,
-            "provider": _env("BILLING_PROVIDER") or "openrouter",
+            "provider": settings.provider,
             "model": model,
             "resource_type": "chat",
             "resource_id": ctx.conversation_id,

@@ -37,6 +37,26 @@ _log_handler_id = logger.add(
     filter=lambda record: record["extra"].setdefault("channel", "-") or True,
 )
 
+
+
+def _set_log_level(level: str) -> None:
+    """Swap the stderr handler for one at *level* (same format)."""
+    global _log_handler_id
+    logger.remove(_log_handler_id)
+    _log_handler_id = logger.add(
+        sys.stderr,
+        format=(
+            "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "
+            "<level>{level: <5}</level> | "
+            "<cyan>{extra[channel]}</cyan> | "
+            "<level>{message}</level>"
+        ),
+        level=level,
+        colorize=None,
+        filter=lambda record: record["extra"].setdefault("channel", "-") or True,
+    )
+
+
 from prompt_toolkit import PromptSession, print_formatted_text
 from prompt_toolkit.application import run_in_terminal
 from prompt_toolkit.formatted_text import ANSI, HTML
@@ -50,6 +70,15 @@ from rich.text import Text
 from viola import __logo__, __version__
 from viola.agent.loop import AgentLoop
 from viola.agent.tools.mcp import _sanitize_name
+from viola.cli.stream import StreamRenderer, ThinkingSpinner
+from viola.config.paths import get_workspace_path, is_default_workspace
+from viola.config.schema import Config
+from viola.utils.helpers import sync_workspace_templates
+from viola.utils.restart import (
+    consume_restart_notice_from_env,
+    format_restart_completed_message,
+    should_show_cli_restart_notice,
+)
 
 
 def _sanitize_surrogates(text: str) -> str:
@@ -73,15 +102,7 @@ class SafeFileHistory(FileHistory):
 
     def store_string(self, string: str) -> None:
         super().store_string(_sanitize_surrogates(string))
-from viola.cli.stream import StreamRenderer, ThinkingSpinner
-from viola.config.paths import get_workspace_path, is_default_workspace
-from viola.config.schema import Config
-from viola.utils.helpers import sync_workspace_templates
-from viola.utils.restart import (
-    consume_restart_notice_from_env,
-    format_restart_completed_message,
-    should_show_cli_restart_notice,
-)
+
 
 app = typer.Typer(
     name="viola",
@@ -334,8 +355,10 @@ def main(
         None, "--version", "-v", callback=version_callback, is_eager=True
     ),
 ):
-    """viola - Personal AI Assistant."""
-    pass
+    """viola - self-hosted WhatsApp AI agent."""
+    from viola.settings import load_env_file
+
+    load_env_file()
 
 
 # ============================================================================
@@ -728,23 +751,31 @@ def serve(
     workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
     config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
 ):
-    """Start the OpenAI-compatible API server (/v1/chat/completions)."""
-    try:
-        from aiohttp import web  # noqa: F401
-    except ImportError:
-        console.print("[red]aiohttp is required. Install with: pip install 'viola-agent[api]'[/red]")
-        raise typer.Exit(1)
-
-    from loguru import logger
+    """Start the agent server: Twilio webhook, OpenAI-compatible API and /health."""
+    from aiohttp import web
 
     from viola.api.server import create_app
     from viola.bus.queue import MessageBus
+    from viola.config.paths import get_data_dir
     from viola.session.manager import SessionManager
+    from viola.settings import get_settings
 
-    if verbose:
-        logger.enable("viola")
-    else:
-        logger.disable("viola")
+    if not verbose:
+        # Keep warnings and errors visible; --verbose adds the INFO / DEBUG detail.
+        _set_log_level("WARNING")
+
+    settings = get_settings()
+    problems = settings.serve_problems()
+    if settings.twilio_enabled:
+        try:
+            import twilio  # noqa: F401
+        except ImportError:
+            problems.append("Twilio is configured but the SDK is missing: pip install 'viola-ai[twilio]'")
+    if problems:
+        console.print("[red]Cannot start viola serve — fix these settings (.env):[/red]")
+        for problem in problems:
+            console.print(f"  [red]-[/red] {problem}")
+        raise typer.Exit(1)
 
     runtime_config = _load_runtime_config(config, workspace)
     api_cfg = runtime_config.api
@@ -755,11 +786,9 @@ def serve(
     bus = MessageBus()
     session_manager = SessionManager(runtime_config.workspace_path)
 
-    # Keep symbol defined even when background tasks are disabled.
-    CronRegistry = tuple()
     cron_service = None
     if runtime_config.api.background_tasks:
-        from viola.cron.registry import CronRegistry, create_cron_backend
+        from viola.cron.registry import create_cron_backend
 
         if is_default_workspace(runtime_config.workspace_path):
             _migrate_cron_store(runtime_config)
@@ -778,8 +807,11 @@ def serve(
         console.print(f"[red]Error: {exc}[/red]")
         raise typer.Exit(1) from exc
 
-    if isinstance(cron_service, CronRegistry):
-        cron_service.bind(agent_loop)
+    if cron_service is not None:
+        from viola.cron.registry import CronRegistry
+
+        if isinstance(cron_service, CronRegistry):
+            cron_service.bind(agent_loop)
 
     from viola.runtime.background_tasks import (
         install_api_background_tasks,
@@ -790,10 +822,20 @@ def serve(
     api_background = install_api_background_tasks(runtime_config, agent_loop, session_manager)
 
     model_name, preset_tag = _model_display(runtime_config)
-    console.print(f"{__logo__} Starting OpenAI-compatible API server")
-    console.print(f"  [cyan]Endpoint[/cyan] : http://{host}:{port}/v1/chat/completions")
-    console.print(f"  [cyan]Model[/cyan]    : {model_name}{preset_tag}")
-    console.print("  [cyan]Session[/cyan]  : api:default")
+    console.print(f"{__logo__} Starting viola serve ({settings.app_env})")
+    console.print(f"  [cyan]Listen[/cyan]   : http://{host}:{port}")
+    if settings.twilio_enabled:
+        public = settings.public_base_url.rstrip("/") or f"http://{host}:{port}"
+        console.print(f"  [cyan]Twilio[/cyan]   : {public}/twilio/webhook")
+    else:
+        console.print("  [cyan]Twilio[/cyan]   : [yellow]off (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN not set)[/yellow]")
+    console.print(f"  [cyan]API[/cyan]      : http://{host}:{port}/v1/chat/completions")
+    console.print(f"  [cyan]Model[/cyan]    : {model_name}{preset_tag} via {settings.provider}")
+    console.print(f"  [cyan]Data[/cyan]     : {get_data_dir()}")
+    console.print(f"  [cyan]Billing[/cyan]  : {'on' if settings.billing_enabled else 'off'}")
+    console.print(
+        f"  [cyan]Redis[/cyan]    : {'configured' if settings.redis_url else '[yellow]off (in-memory, single process)[/yellow]'}"
+    )
     console.print(f"  [cyan]Timeout[/cyan]  : {timeout}s")
     if api_background is not None:
         hb = runtime_config.gateway.heartbeat

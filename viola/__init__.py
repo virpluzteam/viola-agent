@@ -2,9 +2,10 @@
 viola - A lightweight AI agent framework
 """
 
-from importlib.metadata import PackageNotFoundError, version as _pkg_version
-from pathlib import Path
 import tomllib
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as _pkg_version
+from pathlib import Path
 
 
 def _read_pyproject_version() -> str | None:
@@ -27,6 +28,6 @@ def _resolve_version() -> str:
 __version__ = _resolve_version()
 __logo__ = "🐈"
 
-from viola.viola import Viola, RunResult
+from viola.viola import RunResult, Viola  # noqa: E402  (submodules import __version__ during this import)
 
 __all__ = ["Viola", "RunResult"]

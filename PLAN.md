@@ -1,6 +1,6 @@
 # Viola Agent — 通用化与发布计划（第一版发布）
 
-> 状态：计划阶段，尚未实施
+> 状态：阶段 0–2 已完成（分支 `chore/phase-0-cleanup`，未推送）
 > 日期：2026-12-01（根据两轮评审意见修订）
 >
 > 相关文档：
@@ -170,27 +170,34 @@ VIOLA_WHATSAPP_BRIDGE_ENABLED=false   # 实验功能
 
 ### 阶段 2：进程、配置、Redis 与计费
 
-- [ ] **单进程**：把 Twilio webhook 从 `main.py`（FastAPI）移植成 `viola serve` 里的 aiohttp 路由 `/twilio/webhook`（新文件 `viola/api/twilio_webhook.py`）；删除 `main.py` 和对 `viola serve` 的 HTTP 自调用；去掉 FastAPI 依赖
-- [ ] **补上原来就没有的安全措施**（阶段 1 发现）：Twilio 签名校验（`X-Twilio-Signature`）和按 `MessageSid` 去重（Redis，TTL 例如 24 小时）
-- [ ] **启动日志**写明运行的是哪个入口（`viola serve` 还是 `viola gateway`），以及监听地址
-- [ ] **配置**：
-  - [ ] 用一个 Pydantic `Settings` 读取 `.env`，合并 `main.py` 里原来那套 `Settings`；按"配置分工"把 `.env` 的值映射进现有的 `viola/config/schema.py`；启动时检查配置，缺什么直接报出来
-  - [ ] 配置文件路径改为 `$VIOLA_DATA_DIR/config.json`。媒体、定时任务、日志本来就放在配置文件旁边（`get_data_dir()` 返回配置文件所在目录），会自动跟着进 `/data`
-  - [ ] `agents.defaults.workspace` 默认值从 `~/.viola/workspace` 改为 `$VIOLA_DATA_DIR/workspace`（聊天记录在这里，不改的话备份 `/data` 会漏掉）
-  - [ ] 语音转写语言：`ChannelsConfig.transcription_language` 现在默认是 `yue`，和回复语言一起放进 `config.json`，由 `viola onboard` 询问；README 说明默认值能识别粤语、普通话、英语
-- [ ] **Redis**：
-  - [ ] production 环境没有 `REDIS_URL` 就启动失败；development 环境改用内存实现并打印警告
-  - [ ] production 环境运行中 Redis 报错时拒绝：`viola/infra/redis/guards.py` 里 `inbound_allowed` 出错时现在返回 `True`，定时任务锁出错时也放行（第 67 行），都要改
-- [ ] `LLM_PROVIDER` 决定使用哪个 provider（openrouter / uniapi），两者都通过 OpenAI-compatible provider 调用
-- [ ] **计费**不再绑定 OpenRouter：
-  - [ ] 完成 `viola/billing.py` 的改动（SQLite outbox、幂等 key、后台重发），outbox 放在 `$VIOLA_DATA_DIR`
-  - [ ] `enabled()` 改为检查 `LLM_API_KEY_ID`（兼容 `OPENROUTER_API_KEY_ID`）
-  - [ ] `provider` 字段跟随 `LLM_PROVIDER`
-  - [ ] 计费 `user_id` 由服务端决定，带渠道前缀：WhatsApp `wa:<E.164>`，portal `portal:<user>`。未认证请求里的 `user` 一律忽略
-- [ ] 重写 `tests/test_billing.py`（旧文件测的是旧 API，阶段 1 已删除），并为 webhook 补上测试（验签、去重、202）
-- [ ] 修好阶段 1 之前就失败的 6 个测试：`tests/command/test_new_session.py`（3 个，`/new` 没有清空 session）、`tests/config/test_loader_env.py`（3 个，UniAPI base URL 的环境变量处理）
-- [ ] 清理 ruff 的 49 个旧错误（20 个可自动修复；`viola/cli/commands.py` 里 17 个 E402 需要看是否有意为之），之后 `ruff check viola/` 全部通过
-- [ ] pip extras：只保留 `twilio`（Twilio SDK）；删除 `whatsapp_webhook`、`api`（aiohttp 改成核心依赖）
+> ✅ 2026-12-01 完成，在分支 `chore/phase-0-cleanup` 上（未推送）。`ruff check viola/` 全部通过，pytest 142 个全部通过；另外用假凭据实际启动 `viola serve` 跑通了 webhook 全流程（验签 → 202 → 去重 → 调 LLM → Twilio 发送）。
+
+- [x] **单进程**：Twilio webhook 移到 `viola/api/twilio_webhook.py`（aiohttp），由 `viola serve` 提供：`POST /twilio/webhook`、`GET /twilio/webhook`（探测）、`POST /twilio/status`（状态回调）。webhook 在进程内直接调用 agent，不再 HTTP 自调用。已删除 `main.py`、`start_webhook_local.sh`、FastAPI / uvicorn 依赖。只有配置了 `TWILIO_ACCOUNT_SID` 和 `TWILIO_AUTH_TOKEN` 时才注册这些路由
+- [x] **补上原来就没有的安全措施**：
+  - `X-Twilio-Signature` 校验，签名 URL = `PUBLIC_BASE_URL` + 路径（本地没设时用请求 URL）；失败返回 403。算法自己实现，测试里用 Twilio 官方 SDK 对照
+  - 按 `MessageSid` 去重（Redis `SET NX`，TTL 24 小时），重复的返回 200 不处理
+- [x] **启动日志**写明入口（`viola serve` / `viola gateway`）、监听地址、webhook 公网地址、provider、数据目录、计费和 Redis 状态。非 `--verbose` 时也保留 WARNING 以上的日志（原来是全部关掉）
+- [x] **配置**：
+  - [x] 新增 `viola/settings.py`：一个 Pydantic `Settings` 读取所有 `.env` 变量（含 `OPENROUTER_*`、`UNI_API_*`、`MODEL_PROVIDER_DEFAULT` 等旧名字作为别名）。CLI 启动时把 `.env`（当前目录或 `$VIOLA_ENV_FILE`）读进环境变量，不覆盖已有的值。`viola serve` 启动前检查配置，有问题逐条列出并退出
+  - [x] 配置文件默认路径改为 `$VIOLA_DATA_DIR/config.json`（没设时仍是 `~/.viola`）
+  - [x] `agents.defaults.workspace` 默认值改为 `$VIOLA_DATA_DIR/workspace`
+  - [x] 语音转写语言：`channels.transcriptionLanguage` 本来就在 `config.json` 里（默认 `yue`），无需改动；`viola onboard` 询问和 README 说明留到阶段 6
+- [x] **Redis**（`viola/infra/redis/guards.py`）：
+  - [x] production 没有 `REDIS_URL` 时启动失败；development 没有 Redis 时去重和限流改用内存实现，并打印一次警告
+  - [x] production 运行中 Redis 出错时，限流、去重、session 锁、定时任务锁都**拒绝**（抛 `GuardUnavailableError`，HTTP 返回 503）。development 下 Redis 出错仍放行
+  - [x] 顺带修好：定时任务的 Redis 锁原来拿不到也照样写（并没有互斥），key 还会变成 `None:viola:lock:cron`；现在最多等 5 秒，拿不到就拒绝写入
+- [x] `LLM_PROVIDER`（openrouter / uniapi）决定 provider，`LLM_API_KEY`、`LLM_API_BASE` 写进所选 provider；两者都走 OpenAI-compatible provider
+  - 顺带修好：之前的批量替换把 UniAPI 的默认地址改成了 OpenRouter 的地址，环境变量名也改成了 `OPENROUTER_API_KEY`，已改回 `https://hk.uniapi.io/v1` 和 `UNI_API_KEY`
+- [x] **计费**不再绑定 OpenRouter：
+  - [x] 完成 `viola/billing.py`：每次成功的 LLM 调用和每次语音转写都先写进 SQLite outbox（`$VIOLA_DATA_DIR/billing_outbox.db`），再在后台发送；幂等 key 用上游返回的 response id；服务不可用时保留重发，4xx 标记为 rejected 保留备查
+  - [x] `enabled()` 检查 `LLM_API_KEY_ID`（兼容 `OPENROUTER_API_KEY_ID`）
+  - [x] `provider` 字段跟随 `LLM_PROVIDER`
+  - [x] 计费 user 由服务端决定：WhatsApp `wa:<E.164>`；`/v1/chat/completions` 只有带有效 `VIOLA_API_SERVER_KEY` 时才用请求里的 `user`（记为 `portal:<user>`），否则记为 `api:anonymous`；后台任务记为 `system`。不再把用户 id 作为 `user` 字段发给上游 LLM（避免把手机号发给 OpenRouter）
+- [x] 重写 `tests/test_billing.py`；新增 webhook 测试（验签、去重、202、限流、503、fallback）、`Settings` 测试、Redis guard 测试、`/v1` 计费 user 测试
+- [x] 修好阶段 1 之前就失败的 6 个测试：`/new` 的 3 个是测试的 mock 没接上 `runtime_for_session_key`（代码本身是对的）；UniAPI 的 3 个是上面说的批量替换问题，按正确的行为重写
+- [x] ruff：`ruff check viola/` 全部通过。`viola/cli/commands.py` 的 17 个 E402 是有意为之（先设置 Windows stdio 和日志，再导入会在导入时打日志的模块），在 `pyproject.toml` 里只对这个文件忽略 E402。顺带修好 `loop.py` 里重复定义的 `TurnState`
+- [x] pip extras：删除 `api`、`whatsapp_webhook`；`aiohttp`、`python-dotenv` 改为核心依赖；只保留 `twilio`
+- [x] 提前做了阶段 6 的一项：新增 `.env.example`（就是上面的目标格式），README 的本地运行说明已更新
 
 ### 阶段 3：功能开关
 
@@ -250,7 +257,7 @@ VIOLA_WHATSAPP_BRIDGE_ENABLED=false   # 实验功能
   - 公网地址：`PUBLIC_BASE_URL` 能从外部访问（可选）
   - 高权限工具：列出开启了哪些
 - [ ] `docker-compose.yml`：`viola`（agent，启动命令 `viola serve`，监听 `0.0.0.0`，`api.background_tasks=true`）和 `redis`；挂载 `/data` volume；healthcheck 用 `/health`
-- [ ] `.env.example`：只保留上面的目标格式
+- [x] `.env.example`：只保留上面的目标格式（阶段 2 已提前完成）
 - [ ] README：快速开始、Twilio webhook 配置（`https://<域名>/twilio/webhook`）、如何把 webhook 暴露到公网（cloudflared / ngrok / 反向代理）、模板同步、功能开关、知识库怎么写、备份 `/data`
 - [ ] 从代码自动生成 OpenAPI 文档（`/v1/chat/completions`、`/v1/notify`），作为对外的接口契约
 

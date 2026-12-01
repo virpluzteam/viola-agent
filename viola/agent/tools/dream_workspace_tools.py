@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from viola.agent.tools.base import tool_parameters
-from viola.agent.tools.file_state import FileStates, _hash_file
+from viola.agent.tools.file_state import _hash_file
 from viola.agent.tools.schema import (
     IntegerSchema,
     StringSchema,

@@ -2,9 +2,24 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from viola.utils.helpers import ensure_dir
+
+
+def default_data_dir() -> Path:
+    """``$VIOLA_DATA_DIR`` (``/data`` in Docker), else ``~/.viola``.
+
+    Holds ``config.json`` and, by default, the workspace, media, cron, logs and SQLite.
+    """
+    raw = os.environ.get("VIOLA_DATA_DIR", "").strip()
+    return Path(raw).expanduser() if raw else Path.home() / ".viola"
+
+
+def default_workspace_path() -> Path:
+    """Default agent workspace: ``<data dir>/workspace``."""
+    return default_data_dir() / "workspace"
 
 
 def get_config_path() -> Path:
@@ -45,14 +60,14 @@ def get_logs_dir() -> Path:
 
 def get_workspace_path(workspace: str | None = None) -> Path:
     """Resolve and ensure the agent workspace path."""
-    path = Path(workspace).expanduser() if workspace else Path.home() / ".viola" / "workspace"
+    path = Path(workspace).expanduser() if workspace else default_workspace_path()
     return ensure_dir(path)
 
 
 def is_default_workspace(workspace: str | Path | None) -> bool:
     """Return whether a workspace resolves to viola's default workspace path."""
-    current = Path(workspace).expanduser() if workspace is not None else Path.home() / ".viola" / "workspace"
-    default = Path.home() / ".viola" / "workspace"
+    current = Path(workspace).expanduser() if workspace is not None else default_workspace_path()
+    default = default_workspace_path()
     return current.resolve(strict=False) == default.resolve(strict=False)
 
 

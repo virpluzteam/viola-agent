@@ -31,8 +31,7 @@ RUN mkdir -p viola bridge && touch viola/__init__.py && \
 COPY viola/ viola/
 # .dockerignore must exclude bridge/node_modules; npm install below.
 COPY bridge/ bridge/
-COPY main.py ./
-RUN uv pip install --system --no-cache ".[api,twilio,whatsapp_webhook]"
+RUN uv pip install --system --no-cache ".[twilio]"
 
 ARG MCP_PACKAGE=""
 RUN if [ -n "$MCP_PACKAGE" ]; then uv pip install --system --no-cache "$MCP_PACKAGE"; fi

@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from pathlib import Path
 from typing import Any, NamedTuple
 
 from loguru import logger
@@ -20,20 +19,6 @@ from twilio.base.exceptions import TwilioRestException
 from twilio.rest import Client
 
 from viola.api.twilio_media import twilio_rest_credentials
-
-try:
-    from dotenv import load_dotenv
-
-    _MODULE_DIR = Path(__file__).resolve().parent
-    _VIOLA_AGENT_DIR = _MODULE_DIR.parent.parent
-    _DEPLOYMENT_ENV_PATH = _VIOLA_AGENT_DIR.parent / "deployment" / ".env"
-
-    # Load shared deployment env first, then local overrides if present.
-    if _DEPLOYMENT_ENV_PATH.exists():
-        load_dotenv(dotenv_path=_DEPLOYMENT_ENV_PATH)
-    load_dotenv()
-except ImportError:
-    pass
 
 __all__ = (
     "TwilioHttpResult",
@@ -67,12 +52,21 @@ def _twilio_client() -> Client | None:
     return _client
 
 
-chatbot_waba = os.getenv("TWILIO_WHATSAPP_NUMBER") or os.getenv("TWILIO_WHATSAPP_NUMBER")
-messaging_service_sid = os.getenv("MESSAGING_SERVICE_SID") or os.getenv("TWILIO_SERVICE_SID")
+def _whatsapp_sender_number() -> str | None:
+    """``TWILIO_WHATSAPP_NUMBER`` as ``+<digits>`` (accepts a ``whatsapp:`` prefix)."""
+    raw = (os.getenv("TWILIO_WHATSAPP_NUMBER") or "").strip()
+    if raw.lower().startswith("whatsapp:"):
+        raw = raw[9:].strip()
+    return raw or None
 
 
 def _resolve_messaging_service_sid(webhook_messaging_service_sid: str | None = None) -> str | None:
-    raw = (webhook_messaging_service_sid or messaging_service_sid or "").strip()
+    raw = (
+        webhook_messaging_service_sid
+        or os.getenv("TWILIO_SERVICE_SID")
+        or os.getenv("MESSAGING_SERVICE_SID")
+        or ""
+    ).strip()
     return raw or None
 
 MAX_TWILIO_MSG_LENGTH = 1500
@@ -110,8 +104,6 @@ async def send_typing_indicator(
         return False
     except TwilioRestException as exc:
         logger.warning("send_typing_indicator: Twilio error for message_id={}: {}", mid, exc)
-    except TwilioRestException:
-        logger.exception("Twilio typing indicator failed for message_id={}", mid)
         return False
     except Exception:
         logger.exception("Unexpected error sending typing indicator for message_id={}", mid)
@@ -230,7 +222,7 @@ async def send_whatsapp_template_message_back(
         if msid:
             message_params["messaging_service_sid"] = msid
         else:
-            if not chatbot_waba:
+            if not _whatsapp_sender_number():
                 logger.error(
                     "TWILIO_WHATSAPP_NUMBER is not set; cannot send without messaging_service_sid.",
                 )
@@ -241,7 +233,7 @@ async def send_whatsapp_template_message_back(
                     },
                     status_code=500,
                 )
-            message_params["from_"] = f"whatsapp:{chatbot_waba}"
+            message_params["from_"] = f"whatsapp:{_whatsapp_sender_number()}"
 
         if content_variables:
             message_params["content_variables"] = json.dumps(
@@ -331,7 +323,7 @@ async def send_whatsapp_message_back(
 
         msid = _resolve_messaging_service_sid(webhook_messaging_service_sid)
         logger.info("Preparing to send message to: {}", to)
-        logger.info("Using WhatsApp number: {}", chatbot_waba)
+        logger.info("Using WhatsApp number: {}", _whatsapp_sender_number())
         logger.info("Using messaging service SID: {}", msid or "(from TWILIO_WHATSAPP_NUMBER)")
         if media_urls:
             logger.info("Preparing {} WhatsApp media attachment(s)", len(media_urls))
@@ -340,7 +332,7 @@ async def send_whatsapp_message_back(
         if msid:
             message_params["messaging_service_sid"] = msid
         else:
-            if not chatbot_waba:
+            if not _whatsapp_sender_number():
                 logger.error(
                     "WhatsApp sender not configured: set TWILIO_WHATSAPP_NUMBER or pass MessagingServiceSid / MESSAGING_SERVICE_SID.",
                 )
@@ -351,7 +343,7 @@ async def send_whatsapp_message_back(
                     },
                     status_code=500,
                 )
-            message_params["from_"] = f"whatsapp:{chatbot_waba}"
+            message_params["from_"] = f"whatsapp:{_whatsapp_sender_number()}"
 
         message_sids: list[str] = []
 

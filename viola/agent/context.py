@@ -8,20 +8,19 @@ import platform
 from contextlib import suppress
 from importlib.resources import files as pkg_files
 from pathlib import Path
-from typing import Any
-from viola.session.goal_state import goal_state_runtime_lines
-from viola.agent.tools import mcp as mcp_tools
-from viola.bus.events import InboundMessage
+from typing import Any, Mapping, Sequence
+
 from viola.agent.memory import MemoryStore
 from viola.agent.skills import SkillsLoader
+from viola.agent.tools import mcp as mcp_tools
 from viola.agent.tools.registry import ToolRegistry
+from viola.bus.events import InboundMessage
+from viola.session.goal_state import goal_state_runtime_lines
 from viola.utils.helpers import (
     current_time_str,
     detect_image_mime,
     truncate_text,
 )
-from typing import Mapping, Sequence
-
 from viola.utils.prompt_templates import render_template
 
 _log = logging.getLogger(__name__)
@@ -73,7 +72,6 @@ def _cli_app_session_extra(metadata: Mapping[str, Any] | None) -> dict[str, Any]
 def _cli_app_runtime_lines(msg: Any, workspace: Path, *, skip: bool = False) -> list[str]:
     if skip:
         return []
-    text = msg.content if isinstance(getattr(msg, "content", None), str) else ""
     metadata = msg.metadata if isinstance(getattr(msg, "metadata", None), Mapping) else None
     structured = metadata.get("cli_apps") if isinstance(metadata, Mapping) else None
     if isinstance(structured, list):
@@ -213,8 +211,8 @@ class ContextBuilder:
 
     @staticmethod
     def _build_runtime_context(
-        channel: str | None, 
-        chat_id: str | None, 
+        channel: str | None,
+        chat_id: str | None,
         timezone: str | None = None,
         sender_id: str | None = None,
         supplemental_lines: Sequence[str] | None = None,
@@ -284,7 +282,7 @@ class ContextBuilder:
         ]
         if current_runtime_lines:
             extra.extend(line for line in current_runtime_lines if line)
-            
+
         runtime_ctx = self._build_runtime_context(channel, chat_id, self.timezone, sender_id=sender_id)
         user_content = self._build_user_content(current_message, media)
 

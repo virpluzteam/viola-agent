@@ -28,13 +28,15 @@ def get_config_path() -> Path:
     """Get the configuration file path."""
     if _current_config_path:
         return _current_config_path
-    return Path.home() / ".viola" / "config.json"
+    from viola.config.paths import default_data_dir
+
+    return default_data_dir() / "config.json"
 
 
 # Required config fields (no schema default) and the env vars that can supply them.
 _REQUIRED_FIELD_ENV_HINTS: dict[tuple[str, ...], str] = {
     ("agents", "defaults", "model"): "LLM_MODEL_DEFAULT",
-    ("channels", "transcription_provider"): "MODEL_PROVIDER_DEFAULT",
+    ("channels", "transcription_provider"): "LLM_PROVIDER",
 }
 
 
@@ -58,7 +60,7 @@ class InvalidTranscriptionProviderError(ValueError):
         self.provider = provider
         super().__init__(
             f"Unsupported transcription provider {provider!r} "
-            f"(from MODEL_PROVIDER_DEFAULT or channels.transcriptionProvider). "
+            f"(from LLM_PROVIDER or channels.transcriptionProvider). "
             f"Use one of: {', '.join(sorted(TRANSCRIPTION_PROVIDERS))}."
         )
 
@@ -208,38 +210,46 @@ def _apply_tools_env_overrides(config: Config) -> None:
         )
 
 
+def _llm_provider_from_env() -> str:
+    """``LLM_PROVIDER`` (``MODEL_PROVIDER_DEFAULT`` is the legacy name), lowercased."""
+    return _first_nonempty_env("LLM_PROVIDER", "MODEL_PROVIDER_DEFAULT").lower()
+
+
 def _apply_providers_env_overrides(config: Config) -> None:
     """Overlay provider credentials from env when set (Docker / secrets).
 
-    Values loaded from ``config.json`` via ``model_validate`` do not pick up
-    nested ``BaseSettings`` env sources; inject keys here so compose ``environment``
-    overrides the file.
+    ``LLM_PROVIDER`` picks openrouter or uniapi; ``LLM_API_KEY`` / ``LLM_API_BASE``
+    go to that provider. The provider-specific names (``OPENROUTER_API_*``,
+    ``UNI_API_*``) still work and always go to their own provider.
     """
-    openrouter_key = _first_nonempty_env("OPENROUTER_API_KEY")
-    if openrouter_key:
-        config.providers.openrouter.api_key = openrouter_key
+    providers = {"openrouter": config.providers.openrouter, "uniapi": config.providers.uniapi}
 
-    openrouter_base = _first_nonempty_env("OPENROUTER_API_BASE")
-    if openrouter_base:
-        config.providers.openrouter.api_base = openrouter_base
+    legacy = {
+        "openrouter": ("OPENROUTER_API_KEY", "OPENROUTER_API_BASE"),
+        "uniapi": ("UNI_API_KEY", "UNI_API_BASE"),
+    }
+    for name, (key_env, base_env) in legacy.items():
+        key = _first_nonempty_env(key_env)
+        if key:
+            providers[name].api_key = key
+        base = _first_nonempty_env(base_env)
+        if base:
+            providers[name].api_base = base
 
-    uni_key = _first_nonempty_env(
-        "UNI_API_KEY"
-    )
-    if uni_key:
-        config.providers.uniapi.api_key = uni_key
-
-    uni_base = _first_nonempty_env(
-        "UNI_API_BASE"
-    )
-    if uni_base:
-        config.providers.uniapi.api_base = uni_base
+    selected = _llm_provider_from_env()
+    if selected in providers:
+        key = _first_nonempty_env("LLM_API_KEY")
+        if key:
+            providers[selected].api_key = key
+        base = _first_nonempty_env("LLM_API_BASE")
+        if base:
+            providers[selected].api_base = base
 
     if config.providers.uniapi.api_base:
         config.providers.uniapi.api_base = normalize_uniapi_api_base(
             config.providers.uniapi.api_base
         )
-     
+
 
 def _normalize_env_value(raw: str) -> str:
     """Strip whitespace and optional surrounding quotes from env_file values."""
@@ -265,9 +275,7 @@ def _apply_agent_defaults_env_overrides(config: Config) -> None:
     )
     if model:
         config.agents.defaults.model = model
-    provider = _first_nonempty_env(
-        "MODEL_PROVIDER_DEFAULT",
-    )
+    provider = _llm_provider_from_env()
     if provider:
         config.agents.defaults.provider = provider
     tz = _first_nonempty_env(
@@ -299,7 +307,7 @@ def _apply_agent_defaults_env_overrides(config: Config) -> None:
 
 
 def _transcription_provider_from_env() -> str:
-    return _first_nonempty_env("MODEL_PROVIDER_DEFAULT").lower()
+    return _llm_provider_from_env()
 
 
 def _validate_transcription_provider(config: Config) -> None:

@@ -1,7 +1,8 @@
-"""OpenAI-compatible HTTP API server for a fixed viola session.
+"""HTTP server for ``viola serve``.
 
-Provides /v1/chat/completions and /v1/models endpoints.
-All requests route to a single persistent API session.
+- ``/v1/chat/completions``, ``/v1/models``: OpenAI-compatible API
+- ``/twilio/webhook``: Twilio WhatsApp webhook (when Twilio credentials are set)
+- ``/health``
 """
 
 from __future__ import annotations
@@ -23,20 +24,23 @@ from aiohttp import web
 from loguru import logger
 
 from viola import billing
-from viola.api.twilio_media import ingest_twilio_media_lines
 from viola.agent.tools.mcp import _sanitize_name
+from viola.api.twilio_media import ingest_twilio_media_lines
 from viola.config.paths import get_media_dir
-from viola.infra.redis.guards import SessionBusy, session_turn_lock
-from viola.providers.base import llm_end_user
+from viola.infra.redis.guards import GuardUnavailableError, SessionBusyError, session_turn_lock
+from viola.settings import get_settings
 from viola.utils.artifacts import discover_attachment_paths_from_text
 from viola.utils.helpers import safe_filename
 from viola.utils.media_decode import (
     MAX_FILE_SIZE,
-    FileSizeExceeded as _FileSizeExceeded,
+)
+from viola.utils.media_decode import (
+    FileSizeExceededError as _FileSizeExceeded,
+)
+from viola.utils.media_decode import (
     save_base64_data_url as _save_base64_data_url,
 )
 from viola.utils.runtime import EMPTY_FINAL_RESPONSE_MESSAGE
-
 
 __all__ = (
     "MAX_FILE_SIZE",
@@ -61,6 +65,16 @@ def _error_json(status: int, message: str, err_type: str = "invalid_request_erro
         {"error": {"message": message, "type": err_type, "code": status}},
         status=status,
     )
+
+
+def _has_server_key(request: web.Request) -> bool:
+    """True when the request carries a valid ``VIOLA_API_SERVER_KEY`` bearer token."""
+    keys = get_settings().server_keys
+    header = request.headers.get("Authorization", "")
+    if not keys or not header.lower().startswith("bearer "):
+        return False
+    token = header[7:].strip().encode()
+    return any(hmac.compare_digest(token, key.encode()) for key in keys)
 
 
 def _media_token_secret() -> bytes:
@@ -208,15 +222,6 @@ def _pop_stt_usage(response: Any) -> dict[str, dict[str, int]]:
     if not isinstance(raw, dict):
         return {}
     return {str(m): dict(u) for m, u in raw.items() if isinstance(u, dict)}
-
-
-def _merge_stt_usage(
-    left: dict[str, dict[str, int]], right: dict[str, dict[str, int]]
-) -> dict[str, dict[str, int]]:
-    merged = {model: dict(usage) for model, usage in left.items()}
-    for model, usage in right.items():
-        merged[model] = _merge_usage(merged.get(model, {}), usage)
-    return merged
 
 
 def _merge_usage(left: dict[str, int], right: dict[str, int]) -> dict[str, int]:
@@ -410,35 +415,14 @@ async def handle_chat_completions(request: web.Request) -> web.Response:
         return _error_json(400, f"Only configured model '{model_name}' is available")
 
     session_key = f"api:{session_id}" if session_id else API_SESSION_KEY
-    if not isinstance(billing_user, str):
-        billing_user = None
+    # The billed user is decided here, never taken from an unauthenticated body.
+    if _has_server_key(request) and isinstance(billing_user, str) and billing_user.strip():
+        billed = f"portal:{billing_user.strip()[:128]}"
+    else:
+        billed = "api:anonymous"
     # Scoped to this request's task; copied into the streaming _run() task below.
-    llm_end_user.set(billing_user)
-    model_id = str(getattr(agent_loop, "model", "") or "")
-    stt_provider = str(getattr(agent_loop, "transcription_provider", "") or "") or None
+    billing.set_billing_context(billed, session_key)
 
-    def _record_usage(
-        turn_id: str,
-        usage: dict[str, int],
-        stt_usage: dict[str, dict[str, int]] | None = None,
-    ) -> None:
-        billing.record_turn_usage(
-            user_id=billing_user,
-            session_id=session_key,
-            turn_id=turn_id,
-            model=model_id,
-            usage=usage,
-        )
-        # Voice notes: one row per transcription model, billed at that model's price.
-        for stt_model, stt in (stt_usage or {}).items():
-            billing.record_turn_usage(
-                user_id=billing_user,
-                session_id=session_key,
-                turn_id=f"{turn_id}:stt:{stt_model}",
-                model=stt_model,
-                usage=stt,
-                provider=stt_provider,
-            )
     session_locks: dict[str, asyncio.Lock] = request.app["session_locks"]
     session_lock = session_locks.setdefault(session_key, asyncio.Lock())
 
@@ -487,7 +471,8 @@ async def handle_chat_completions(request: web.Request) -> web.Response:
                         ),
                         timeout=timeout_s,
                     )
-                    _record_usage(chunk_id, _pop_turn_usage(response), _pop_stt_usage(response))
+                    _pop_turn_usage(response)
+                    _pop_stt_usage(response)
                     if not emitted_content:
                         response_text = _response_text(response)
                         if response_text.strip():
@@ -533,7 +518,7 @@ async def handle_chat_completions(request: web.Request) -> web.Response:
                     timeout=timeout_s,
                 )
                 turn_usage = _pop_turn_usage(response)
-                stt_usage = _pop_stt_usage(response)
+                _pop_stt_usage(response)
                 response_text = _response_text(response)
 
                 if not response_text or not response_text.strip():
@@ -549,7 +534,7 @@ async def handle_chat_completions(request: web.Request) -> web.Response:
                         timeout=timeout_s,
                     )
                     turn_usage = _merge_usage(turn_usage, _pop_turn_usage(retry_response))
-                    stt_usage = _merge_stt_usage(stt_usage, _pop_stt_usage(retry_response))
+                    _pop_stt_usage(retry_response)
                     response = retry_response
                     response_text = _response_text(retry_response)
                     if not response_text or not response_text.strip():
@@ -561,14 +546,15 @@ async def handle_chat_completions(request: web.Request) -> web.Response:
             except Exception:
                 logger.exception("Error processing request for session {}", session_key)
                 return _error_json(500, "Internal server error", err_type="server_error")
-    except SessionBusy:
+    except SessionBusyError:
         return _error_json(429, "Session busy")
+    except GuardUnavailableError:
+        return _error_json(503, "Service temporarily unavailable", err_type="server_error")
     except Exception:
         logger.exception("Unexpected API lock error for session {}", session_key)
         return _error_json(500, "Internal server error", err_type="server_error")
 
     completion_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
-    _record_usage(completion_id, turn_usage, stt_usage)
 
     response_media = _response_media(response)
     response_metadata = getattr(response, "metadata", None)
@@ -707,4 +693,8 @@ def create_app(
     app.router.add_get("/v1/media/{token}", handle_media)
     app.router.add_get("/v1/diag", handle_diag)
     app.router.add_get("/health", handle_health)
+    if get_settings().twilio_enabled:
+        from viola.api.twilio_webhook import register_twilio_routes
+
+        register_twilio_routes(app)
     return app

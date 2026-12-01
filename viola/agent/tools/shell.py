@@ -8,23 +8,23 @@ import re
 import shutil
 import sys
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from dataclasses import dataclass
+
 from loguru import logger
 from pydantic import Field
 
+from viola.agent.tools.base import Tool, tool_parameters
 from viola.agent.tools.exec_session import (
+    DEFAULT_EXEC_SESSION_MANAGER,
     DEFAULT_MAX_OUTPUT_CHARS,
     DEFAULT_YIELD_MS,
-    DEFAULT_EXEC_SESSION_MANAGER,
     MAX_OUTPUT_CHARS,
     MAX_YIELD_MS,
     clamp_session_int,
     format_session_poll,
 )
-
-from viola.agent.tools.base import Tool, tool_parameters
 from viola.agent.tools.sandbox import wrap_command
 from viola.agent.tools.schema import IntegerSchema, StringSchema, tool_parameters_schema
 from viola.config.paths import get_media_dir

@@ -1,0 +1,3 @@
+# False positives from `gitleaks git` (one fingerprint per line).
+# README example request body: "idempotency_key": "appt-123-reminder" is not a secret.
+9e0e5f050d3dcddc2c240c23a6c0184cb4ba0cbf:README.md:generic-api-key:64

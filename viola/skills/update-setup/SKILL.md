@@ -22,9 +22,9 @@ keep going and show the useful output:
 
 ```
 command -v viola || true
-python -m pip show viola-ai || true
-pipx list | sed -n '/viola-ai/,+3p' || true
-uv tool list | sed -n '/viola-ai/,+3p' || true
+python -m pip show viola-agent || true
+pipx list | sed -n '/viola-agent/,+3p' || true
+uv tool list | sed -n '/viola-agent/,+3p' || true
 ```
 
 Summarize what you found in one short paragraph. Use the clues only to suggest a
@@ -58,7 +58,7 @@ If the user selected `source (git clone)`, ask for the local checkout path:
 **Question 2 — Optional dependencies:**
 
 ```
-question: "Which optional dependencies do you need? List names separated by spaces, or reply 'none'. Available: api, wecom, weixin, msteams, matrix, discord, langsmith, pdf"
+question: "Which optional dependencies do you need? List names separated by spaces, or reply 'none'. Available: twilio"
 ```
 
 Parse the reply. If the user says "none" or similar, set extras to empty. Otherwise collect the valid names.
@@ -80,9 +80,9 @@ Determine the upgrade command from the install method:
 
 | Method | Command |
 |--------|---------|
-| uv | `uv tool install "viola-ai[EXTRAS]" --force` |
-| pipx | `pipx install --force "viola-ai[EXTRAS]"` |
-| pip | `python -m pip install --upgrade "viola-ai[EXTRAS]"` |
+| uv | `uv tool install "viola-agent[EXTRAS]" --force` |
+| pipx | `pipx install --force "viola-agent[EXTRAS]"` |
+| pip | `python -m pip install --upgrade "viola-agent[EXTRAS]"` |
 | source | `cd <SOURCE_CHECKOUT> && git pull && python -m pip install -e ".[EXTRAS]"` |
 
 For source installs, include extras in the editable install command when selected. Quote the source checkout path if it contains spaces.

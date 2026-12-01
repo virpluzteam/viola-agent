@@ -9,8 +9,12 @@ customers and staff can message on WhatsApp.
 
 ```bash
 cp .env.example .env        # fill in Twilio + LLM (see the guide)
-docker compose up -d --build
+docker compose up -d        # image: ghcr.io/virpluzteam/viola-agent
 ```
+
+Releases are published as a Docker image (`ghcr.io/virpluzteam/viola-agent`, amd64 and
+arm64) and as a pip package (`pip install 'viola-agent[twilio]'`). Both are built from
+the same wheel and read the same `.env`.
 
 > **Status:** being generalised from an internal project. See [PLAN.md](PLAN.md) for the
 > roadmap.
@@ -24,7 +28,7 @@ docker compose up -d --build
 ## Run locally
 
 ```bash
-python3.13 -m venv .venv && .venv/bin/pip install -e ".[twilio,dev]"
+python3.13 -m venv .venv && .venv/bin/pip install -e ".[twilio]" --group dev   # pip >= 25.1; or: uv sync --all-extras
 cp .env.example .env   # fill in Twilio, LLM and (optionally) billing values,
                        # and set APP_ENV=development to run without Redis
 .venv/bin/viola serve --port 8900
@@ -105,6 +109,24 @@ template.
 .venv/bin/ruff check viola/
 .venv/bin/pytest
 ```
+
+CI (`.github/workflows/ci.yml`) runs ruff, pytest (Python 3.11–3.13, Linux and Windows),
+a gitleaks scan of the full history (false positives go in `.gitleaksignore`), a wheel
+build and an image build with a smoke test (`.github/scripts/smoke-image.sh`).
+
+### Releasing
+
+1. Set `version` in `pyproject.toml` (e.g. `0.2.1`) and merge to `main`.
+2. Tag that commit and push the tag:
+
+   ```bash
+   git tag v0.2.1 && git push origin v0.2.1
+   ```
+
+`.github/workflows/release.yml` checks the tag matches the version, runs CI, then
+publishes the wheel and sdist to PyPI, pushes the image to GHCR as `0.2.1`, `0.2` and
+`latest`, and creates a GitHub release. One-time setup is described at the top of that
+file (PyPI trusted publisher, the `pypi` environment, making the GHCR package public).
 
 ## License
 

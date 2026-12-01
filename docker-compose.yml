@@ -1,7 +1,11 @@
 # One deployment = one company = one compose project.
 #
 #   cp .env.example .env    # fill in Twilio, LLM and (optionally) Billing
-#   docker compose up -d --build
+#   docker compose up -d    # pulls the released image (VIOLA_IMAGE)
+#
+# To run this checkout instead of a release, set VIOLA_IMAGE=viola-agent:local in .env and
+# run: docker compose up -d --build (otherwise the local build is tagged as the release
+# image and the next `docker compose pull` silently replaces it).
 #
 # The agent listens on 127.0.0.1:${VIOLA_PORT:-8900} on the host. Put a reverse proxy or
 # a tunnel (cloudflared / ngrok) in front of it and point Twilio at
@@ -16,7 +20,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: viola-agent:local
+    # Released image; pin a version in .env, e.g. VIOLA_IMAGE=ghcr.io/virpluzteam/viola-agent:0.2.1
+    image: ${VIOLA_IMAGE:-ghcr.io/virpluzteam/viola-agent:latest}
     command: ["serve", "--host", "0.0.0.0", "--port", "8900"]
     restart: unless-stopped
     env_file:

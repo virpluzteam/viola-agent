@@ -26,7 +26,7 @@ An optional fourth step customises the agent (persona, tools, MCP servers).
 ## 1. Fill in `.env`
 
 ```bash
-git clone <this repository> viola-agent && cd viola-agent
+git clone https://github.com/virpluzteam/viola-agent.git && cd viola-agent
 cp .env.example .env
 chmod 600 .env          # it holds secrets
 ```
@@ -117,6 +117,7 @@ agent does. Add them to `.env` if needed.
 | `VIOLA_PORT` | `8900` | Host port the agent is published on |
 | `VIOLA_BIND` | `127.0.0.1` | Host address the agent is published on. Keep `127.0.0.1` when a reverse proxy or tunnel runs on the same machine. |
 | `VIOLA_DATA_PATH` | `./data` | Host folder mounted at `/data` |
+| `VIOLA_IMAGE` | `ghcr.io/virpluzteam/viola-agent:latest` | Agent image. Pin a release (e.g. `ghcr.io/virpluzteam/viola-agent:0.2.1`) so updates happen only when you change it. |
 | `COMPOSE_PROFILES` / `VIOLA_DOMAIN` | empty | Set `COMPOSE_PROFILES=caddy` and your domain to start the bundled HTTPS front (see [Expose it over HTTPS](#expose-it-over-https)). `VIOLA_PUBLIC_API=true` also publishes `/v1/*` through it. |
 
 ### A minimal production `.env`
@@ -144,10 +145,13 @@ treat `KEY=   # comment` as empty: the comment text becomes the value.
 ## 2. Start the agent
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 docker compose ps        # both services should become "healthy" within about 30 s
 docker compose logs -f viola
 ```
+
+`docker compose up -d` pulls the released image (`VIOLA_IMAGE`, built for amd64 and arm64).
+To run your own checkout of the code instead, use `docker compose up -d --build`.
 
 This starts two containers:
 
@@ -361,7 +365,7 @@ To send a WhatsApp message the agent starts, use `POST /v1/notify`; see the
 | View logs | `docker compose logs -f viola` |
 | Restart after changing `.env` | `docker compose up -d` |
 | Restart after changing `config.json` | `docker compose restart viola` |
-| Update to a new version | `git pull && docker compose up -d --build` |
+| Update to a new version | Set `VIOLA_IMAGE` to the new tag (or keep `latest`), then `git pull && docker compose pull && docker compose up -d` |
 | Stop | `docker compose down` (data in `./data` and the Redis volume is kept) |
 
 ### Backups
@@ -385,7 +389,7 @@ windows. It doesn't need backups.
 ## Running without Docker
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -e ".[twilio]"
+python3 -m venv .venv && .venv/bin/pip install 'viola-agent[twilio]'
 cp .env.example .env              # APP_ENV=development, REDIS_URL may stay empty
 .venv/bin/viola serve --port 8900
 ```
@@ -395,6 +399,9 @@ cp .env.example .env              # APP_ENV=development, REDIS_URL may stay empt
 Redis it falls back to in-memory state. That's fine for one local process, but production
 requires Redis. Background tasks (cron, proactive delivery) are off unless you set
 `VIOLA_API_BACKGROUND_TASKS=true`. Use `ngrok http 8900` to give Twilio a public URL.
+
+To run a checkout of this repository instead of the release on PyPI, install it with
+`.venv/bin/pip install -e ".[twilio]"`.
 
 ---
 

@@ -802,7 +802,7 @@ def serve(
         try:
             import twilio  # noqa: F401
         except ImportError:
-            problems.append("Twilio is configured but the SDK is missing: pip install 'viola-ai[twilio]'")
+            problems.append("Twilio is configured but the SDK is missing: pip install 'viola-agent[twilio]'")
     if problems:
         console.print("[red]Cannot start viola serve — fix these settings (.env):[/red]")
         for problem in problems:

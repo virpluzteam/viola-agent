@@ -119,7 +119,7 @@ pip install pip-audit
 pip-audit
 
 # Update to latest secure versions
-pip install --upgrade viola-ai
+pip install --upgrade viola-agent
 ```
 
 
@@ -136,7 +136,7 @@ For production use:
    ```bash
    # Run in a container or VM
    docker run --rm -it python:3.11
-   pip install viola-ai
+   pip install viola-agent
    ```
 
 2. **Use a Dedicated User**
@@ -166,7 +166,7 @@ For production use:
 6. **Regular Updates**
    ```bash
    # Check for updates weekly
-   pip install --upgrade viola-ai
+   pip install --upgrade viola-agent
    ```
 
 ### 8. Development vs Production

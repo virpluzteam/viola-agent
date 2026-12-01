@@ -3,12 +3,24 @@
 # Build from the repository root:
 #   docker build -t viola .
 #
+# The image installs the same wheel that is published to PyPI (`viola-agent[twilio]`):
+# the first stage builds it from this checkout, the second installs it.
+#
 # Optional extra MCP package, installed with pip:
 #   --build-arg MCP_PACKAGE=your-mcp-pkg==1.0.0
 #
 # All persistent data (config.json, workspace, media, SQLite, ContentSid map) lives in
 # the /data volume. Deployment settings come from the environment (.env via compose).
 
+# --- Stage 1: build the wheel ---------------------------------------------------------
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS build
+
+WORKDIR /src
+COPY pyproject.toml README.md LICENSE THIRD_PARTY_NOTICES.md ./
+COPY viola/ viola/
+RUN uv build --wheel --out-dir /dist
+
+# --- Stage 2: runtime -----------------------------------------------------------------
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 
 # curl: healthcheck. ffmpeg: voice-note transcoding. bubblewrap: optional exec sandbox
@@ -19,15 +31,15 @@ RUN apt-get update && \
 
 WORKDIR /app
 
-# Install Python dependencies first (cached layer)
-COPY pyproject.toml README.md LICENSE ./
-RUN mkdir -p viola && touch viola/__init__.py && \
-    uv pip install --system --no-cache . && \
-    rm -rf viola
+# Install the dependencies first (cached layer: only changes with pyproject.toml)
+COPY pyproject.toml ./
+RUN uv pip install --system --no-cache -r pyproject.toml --extra twilio
 
-# Copy the full source and install
-COPY viola/ viola/
-RUN uv pip install --system --no-cache ".[twilio]"
+# Install the wheel built above (no source tree in the runtime image)
+COPY --from=build /dist/ /tmp/dist/
+RUN whl=$(ls /tmp/dist/viola_agent-*.whl) && \
+    uv pip install --system --no-cache "${whl}[twilio]" && \
+    rm -rf /tmp/dist
 
 ARG MCP_PACKAGE=""
 RUN if [ -n "$MCP_PACKAGE" ]; then uv pip install --system --no-cache "$MCP_PACKAGE"; fi

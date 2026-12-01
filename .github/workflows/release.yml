@@ -1,0 +1,125 @@
+name: Release
+
+# Push a tag like v0.2.1 (it must match `version` in pyproject.toml) to publish:
+#   - the sdist and wheel to PyPI as `viola-agent` (trusted publishing, no token)
+#   - the image to ghcr.io/<owner>/viola-agent for linux/amd64 and linux/arm64
+#   - a GitHub release with the sdist and wheel attached
+#
+# One-time setup:
+#   - PyPI: add a trusted publisher for project `viola-agent`
+#     (owner/repo of this repository, workflow `release.yml`, environment `pypi`)
+#   - GitHub: create the `pypi` environment (Settings → Environments)
+#   - GHCR: the package inherits the repository's visibility (private while the repo is
+#     private). Once the repo is public, make it public too
+#     (Packages → viola-agent → Package settings → Change visibility)
+
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  # Must differ from ci.yml's group (which sees this workflow's name when called from here)
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: check
+        name: Tag matches pyproject version
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$tag" != "$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match pyproject version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  pypi:
+    needs: [version, checks]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/viola-agent/${{ needs.version.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  image:
+    needs: [version, checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/viola-agent
+          # v0.2.1 → 0.2.1, 0.2 and latest (latest is skipped for pre-releases like v0.3.0rc1)
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          labels: |
+            org.opencontainers.image.title=viola-agent
+            org.opencontainers.image.description=Self-hosted WhatsApp AI agent (Twilio) with an OpenAI-compatible API
+            org.opencontainers.image.licenses=MIT
+      - name: Build and push (amd64, arm64)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: true
+          sbom: true
+
+  github-release:
+    needs: [version, pypi, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: dist/*
+          generate_release_notes: true
+          prerelease: ${{ contains(needs.version.outputs.version, 'rc') || contains(needs.version.outputs.version, 'a') || contains(needs.version.outputs.version, 'b') }}
+          body: |
+            ```bash
+            pip install 'viola-agent[twilio]==${{ needs.version.outputs.version }}'
+            docker pull ghcr.io/${{ github.repository_owner }}/viola-agent:${{ needs.version.outputs.version }}
+            ```

@@ -19,10 +19,10 @@ def _read_pyproject_version() -> str | None:
 
 def _resolve_version() -> str:
     try:
-        return _pkg_version("viola-ai")
+        return _pkg_version("viola-agent")
     except PackageNotFoundError:
         # Source checkouts often import viola without installed dist-info.
-        return _read_pyproject_version() or "0.1.5.post3"
+        return _read_pyproject_version() or "0.0.0"
 
 
 __version__ = _resolve_version()

@@ -20,7 +20,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    # Released image; pin a version in .env, e.g. VIOLA_IMAGE=ghcr.io/virpluzteam/viola-agent:0.2.1
+    # Released image; pin a version in .env, e.g. VIOLA_IMAGE=ghcr.io/virpluzteam/viola-agent:0.2.2
     image: ${VIOLA_IMAGE:-ghcr.io/virpluzteam/viola-agent:latest}
     command: ["serve", "--host", "0.0.0.0", "--port", "8900"]
     restart: unless-stopped

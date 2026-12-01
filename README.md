@@ -34,7 +34,7 @@ docker compose exec viola viola doctor     # checks every credential and service
 ```
 
 `docker compose up -d` pulls `ghcr.io/virpluzteam/viola-agent` (amd64 and arm64) and starts
-it with Redis. Pin a release with `VIOLA_IMAGE=ghcr.io/virpluzteam/viola-agent:0.2.1` in
+it with Redis. Pin a release with `VIOLA_IMAGE=ghcr.io/virpluzteam/viola-agent:0.2.2` in
 `.env`. The agent listens on `127.0.0.1:8900`; the next two steps make it reachable from
 Twilio.
 

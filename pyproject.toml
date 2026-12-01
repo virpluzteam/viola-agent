@@ -1,6 +1,6 @@
 [project]
 name = "viola-agent"
-version = "0.2.1"
+version = "0.2.2"
 description = "Self-hosted WhatsApp AI agent (Twilio) with an OpenAI-compatible API"
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.11,<3.15"

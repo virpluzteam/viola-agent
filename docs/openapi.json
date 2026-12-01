@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "viola-agent API",
-    "version": "0.2.1",
+    "version": "0.2.2",
     "summary": "Self-hosted WhatsApp AI agent: portal API, notifications and the Twilio webhook",
     "description": "Served by `viola serve` on one port. `/v1/*` is for the portal backend and other servers: every route needs `Authorization: Bearer <VIOLA_API_SERVER_KEY>` (or `VIOLA_API_SERVER_KEY_PREVIOUS` during rotation), except `/v1/media/{token}`. Without a configured key every `/v1/*` route returns 404.",
     "license": {

@@ -117,7 +117,7 @@ agent does. Add them to `.env` if needed.
 | `VIOLA_PORT` | `8900` | Host port the agent is published on |
 | `VIOLA_BIND` | `127.0.0.1` | Host address the agent is published on. Keep `127.0.0.1` when a reverse proxy or tunnel runs on the same machine. |
 | `VIOLA_DATA_PATH` | `./data` | Host folder mounted at `/data` |
-| `VIOLA_IMAGE` | `ghcr.io/virpluzteam/viola-agent:latest` | Agent image. Pin a release (e.g. `ghcr.io/virpluzteam/viola-agent:0.2.1`) so updates happen only when you change it. |
+| `VIOLA_IMAGE` | `ghcr.io/virpluzteam/viola-agent:latest` | Agent image. Pin a release (e.g. `ghcr.io/virpluzteam/viola-agent:0.2.2`) so updates happen only when you change it. |
 | `COMPOSE_PROFILES` / `VIOLA_DOMAIN` | empty | Set `COMPOSE_PROFILES=caddy` and your domain to start the bundled HTTPS front (see [Expose it over HTTPS](#expose-it-over-https)). `VIOLA_PUBLIC_API=true` also publishes `/v1/*` through it. |
 
 ### A minimal production `.env`

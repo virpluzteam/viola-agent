@@ -66,5 +66,37 @@ services:
       timeout: 3s
       retries: 5
 
+  # Optional HTTPS front: set COMPOSE_PROFILES=caddy and VIOLA_DOMAIN in .env.
+  # Needs ports 80 and 443 free on this host and the domain's DNS pointing here; skip it
+  # if the host already runs a web server. Only /twilio/* and /health are public.
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["caddy"]
+    restart: unless-stopped
+    environment:
+      # Caddy only uses its own default when the variable is unset, not when it is empty,
+      # so the placeholder lives here. An empty value would break the Caddyfile.
+      VIOLA_DOMAIN: ${VIOLA_DOMAIN:-viola-domain-not-set.invalid}
+      VIOLA_PUBLIC_API: ${VIOLA_PUBLIC_API:-false}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      viola:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   redis-data:
+  caddy-data:
+  caddy-config:

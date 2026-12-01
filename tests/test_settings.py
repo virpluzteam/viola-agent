@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -123,3 +124,71 @@ def test_load_env_file_does_not_override_real_env(
     s = Settings()
     assert s.llm_api_key == "from-env"
     assert s.llm_model_default == "file/model"  # monkeypatch restores the env on teardown
+
+
+# --- values that are really comments (Docker Compose / systemd parsing) ------------
+
+
+@pytest.mark.parametrize("raw", ["# for the portal backend", "#", "  # note  ", "#\tnote"])
+def test_comment_values_are_empty(monkeypatch: pytest.MonkeyPatch, raw: str) -> None:
+    monkeypatch.setenv("VIOLA_API_SERVER_KEY", raw)
+    assert Settings().viola_api_server_key == ""
+    assert Settings().server_keys == ()
+
+
+def test_hash_inside_a_secret_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VIOLA_API_SERVER_KEY", "#abc123")
+    assert Settings().viola_api_server_key == "#abc123"
+
+
+def test_scrub_blanks_comment_values_in_environ() -> None:
+    from viola.settings import scrub_comment_values
+
+    env = {
+        "VIOLA_API_SERVER_KEY": "# for the portal backend",
+        "REDIS_URL": "# required in production",
+        "OPENROUTER_API_KEY_ID": "# legacy alias",
+        "LLM_API_KEY": "sk-real",
+        "UNRELATED": "# not ours",
+    }
+    assert scrub_comment_values(env) == [
+        "OPENROUTER_API_KEY_ID", "REDIS_URL", "VIOLA_API_SERVER_KEY",
+    ]
+    assert env["VIOLA_API_SERVER_KEY"] == "" and env["REDIS_URL"] == ""
+    assert env["LLM_API_KEY"] == "sk-real"
+    assert env["UNRELATED"] == "# not ours"
+
+
+def test_empty_switch_uses_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VIOLA_DREAM_ENABLED", "")
+    monkeypatch.setenv("VIOLA_HEARTBEAT_ENABLED", "")
+    s = Settings()
+    assert s.viola_dream_enabled is False and s.viola_heartbeat_enabled is False
+
+
+def test_empty_new_name_falls_back_to_legacy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_API_KEY", "")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-legacy")
+    assert Settings().llm_api_key == "sk-or-legacy"
+
+
+_REPO = Path(__file__).resolve().parent.parent
+_INLINE_COMMENT_AFTER_EMPTY = re.compile(r"^[ \t]*[A-Z][A-Z0-9_]*=[ \t]+#", re.M)
+
+
+@pytest.mark.parametrize(
+    "path", [".env.example", "docs/getting-started.md", "README.md"],
+)
+def test_env_examples_keep_comments_on_their_own_line(path: str) -> None:
+    text = (_REPO / path).read_text(encoding="utf-8")
+    bad = _INLINE_COMMENT_AFTER_EMPTY.findall(text)
+    assert not bad, f"{path}: Compose reads these comments as values: {bad}"
+
+
+def test_env_example_parses_to_empty_values_everywhere() -> None:
+    from dotenv import dotenv_values
+
+    values = dotenv_values(_REPO / ".env.example")
+    assert values["APP_ENV"] == "production"
+    for name, value in values.items():
+        assert not (value or "").lstrip().startswith("#"), name

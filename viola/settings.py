@@ -11,6 +11,8 @@ directly sees the same values, then use :func:`get_settings`.
 from __future__ import annotations
 
 import os
+import re
+from collections.abc import MutableMapping
 from pathlib import Path
 from typing import Literal
 
@@ -32,7 +34,7 @@ def _alias(*names: str) -> AliasChoices:
 class Settings(BaseSettings):
     """Every deployment value the agent reads from the environment."""
 
-    model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
+    model_config = SettingsConfigDict(extra="ignore", populate_by_name=True, env_ignore_empty=True)
 
     app_env: Literal["production", "development"] = Field(
         default="development", validation_alias=_alias("APP_ENV")
@@ -99,6 +101,8 @@ class Settings(BaseSettings):
             value = value.strip()
             if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
                 value = value[1:-1].strip()
+            if is_comment_value(value):
+                value = ""
         return value
 
     @field_validator("llm_provider", mode="before")
@@ -175,6 +179,45 @@ class Settings(BaseSettings):
                 "LLM_API_KEY_ID, or none of them"
             )
         return problems
+
+
+_COMMENT_VALUE = re.compile(r"^#(\s|$)")
+
+
+def is_comment_value(value: str) -> bool:
+    """True for a value that is really a comment, e.g. Compose reading ``KEY=   # note``.
+
+    Docker Compose and systemd do not strip a comment that follows an empty value, so
+    the comment text becomes the value. A real secret never starts with ``# ``.
+    """
+    return bool(_COMMENT_VALUE.match(value.strip()))
+
+
+def setting_env_names() -> set[str]:
+    """Every environment variable name :class:`Settings` reads (aliases included)."""
+    names: set[str] = set()
+    for field in Settings.model_fields.values():
+        alias = field.validation_alias
+        if isinstance(alias, AliasChoices):
+            names.update(str(choice) for choice in alias.choices)
+        elif isinstance(alias, str):
+            names.add(alias)
+    return names
+
+
+def scrub_comment_values(environ: MutableMapping[str, str] | None = None) -> list[str]:
+    """Blank out settings whose value is a leftover comment. Returns the names changed.
+
+    Runs at CLI start, before anything reads ``os.environ`` directly (billing, Redis
+    guards, Twilio sender), so every reader sees the same empty value.
+    """
+    env = os.environ if environ is None else environ
+    changed = sorted(
+        name for name in setting_env_names() if name in env and is_comment_value(env[name])
+    )
+    for name in changed:
+        env[name] = ""
+    return changed
 
 
 def get_settings() -> Settings:

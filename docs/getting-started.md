@@ -117,6 +117,7 @@ agent does. Add them to `.env` if needed.
 | `VIOLA_PORT` | `8900` | Host port the agent is published on |
 | `VIOLA_BIND` | `127.0.0.1` | Host address the agent is published on. Keep `127.0.0.1` when a reverse proxy or tunnel runs on the same machine. |
 | `VIOLA_DATA_PATH` | `./data` | Host folder mounted at `/data` |
+| `COMPOSE_PROFILES` / `VIOLA_DOMAIN` | empty | Set `COMPOSE_PROFILES=caddy` and your domain to start the bundled HTTPS front (see [Expose it over HTTPS](#expose-it-over-https)). `VIOLA_PUBLIC_API=true` also publishes `/v1/*` through it. |
 
 ### A minimal production `.env`
 
@@ -131,8 +132,12 @@ PUBLIC_BASE_URL=https://agent.example.com
 LLM_PROVIDER=openrouter
 LLM_API_KEY=sk-or-v1-xxxxxxxx
 LLM_MODEL_DEFAULT=openai/gpt-4o-mini
-LLM_MODEL_TRANSCRIPTION=       # optional: see the LLM table
+# optional: see the LLM table
+LLM_MODEL_TRANSCRIPTION=
 ```
+
+Keep comments on their own lines. Docker Compose (and systemd's `EnvironmentFile=`) do not
+treat `KEY=   # comment` as empty: the comment text becomes the value.
 
 ---
 
@@ -193,28 +198,38 @@ same environment and Redis as the agent.
 
 ### Expose it over HTTPS
 
-The agent listens only on `127.0.0.1:8900`. Twilio needs a public HTTPS URL, so put one of
-these in front of it, then set `PUBLIC_BASE_URL` to that URL and run
-`docker compose up -d` again.
+The agent listens only on `127.0.0.1:8900`. Twilio needs a public HTTPS URL. Pick one of
+the options below, set `PUBLIC_BASE_URL` to that URL and run `docker compose up -d` again.
 
-**Reverse proxy** (a server with a domain). For example, with Caddy, which gets TLS
-certificates automatically:
+Only `/twilio/*` (and `/health`, if you monitor it) needs to be public. `/v1/*` is for
+your own backend: keep it off the internet and call it over the Docker network or the
+host's `127.0.0.1:8900` (see [Calling the agent from your backend](#calling-the-agent-from-your-backend)).
 
-```
-agent.example.com {
-    reverse_proxy 127.0.0.1:8900
-}
-```
-
-Nginx works the same way: proxy to `127.0.0.1:8900` and pass the `Host` header through.
-
-**Cloudflare Tunnel** (no open ports needed):
+**Option A: the bundled Caddy** (a server with a public IP and a domain). Point the domain's
+DNS at the server, make sure ports 80 and 443 are free and open, then add to `.env`:
 
 ```bash
-cloudflared tunnel --url http://127.0.0.1:8900
+COMPOSE_PROFILES=caddy
+VIOLA_DOMAIN=agent.example.com
+PUBLIC_BASE_URL=https://agent.example.com
 ```
 
-**ngrok** (quick tests; the URL changes on every restart on free plans):
+`docker compose up -d` now also starts Caddy, which gets and renews the TLS certificate by
+itself. It forwards only `/twilio/*` and `/health` to the agent and answers `404` to
+everything else. If your backend really must reach `/v1/*` over the internet, add
+`VIOLA_PUBLIC_API=true` (the server key still protects it). Skip this option if the server
+already runs a web server on ports 80/443; configure that one instead, the same way: proxy
+`/twilio/*` and `/health` to `127.0.0.1:8900`.
+
+**Option B: Cloudflare Tunnel** (no open ports; the domain must be on Cloudflare). In the
+Cloudflare dashboard, create a tunnel under *Zero Trust → Networks → Tunnels*, run the
+connector command it shows on this server, and add a public hostname for your domain with
+service `http://127.0.0.1:8900` and path `^/(twilio/.*|health)$`, so that only those routes
+are published. `cloudflared tunnel --url ...` (a "quick tunnel") gets a new random address
+on every restart: use it only for tests.
+
+**Option C: ngrok** (tests only; the URL changes on every restart on free plans, and it
+publishes every route):
 
 ```bash
 ngrok http 8900

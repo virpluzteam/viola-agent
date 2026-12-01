@@ -357,9 +357,17 @@ def main(
     ),
 ):
     """viola - self-hosted WhatsApp AI agent."""
-    from viola.settings import load_env_file
+    from viola.settings import load_env_file, scrub_comment_values
 
     load_env_file()
+    blanked = scrub_comment_values()
+    if blanked:
+        logger.warning(
+            "Treated as empty because the value is a comment: {}. In .env, put comments "
+            "on their own line: Docker Compose and systemd read 'KEY=   # note' as the "
+            "value '# note'.",
+            ", ".join(blanked),
+        )
 
 
 # ============================================================================

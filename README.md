@@ -25,7 +25,8 @@ docker compose up -d --build
 
 ```bash
 python3.13 -m venv .venv && .venv/bin/pip install -e ".[twilio,dev]"
-cp .env.example .env   # fill in Twilio, LLM and (optionally) billing values
+cp .env.example .env   # fill in Twilio, LLM and (optionally) billing values,
+                       # and set APP_ENV=development to run without Redis
 .venv/bin/viola serve --port 8900
 ```
 
@@ -35,7 +36,9 @@ its data — `config.json`, the workspace with chat history, media, the billing 
 `$VIOLA_DATA_DIR` (default `~/.viola`). Without `REDIS_URL` it uses in-memory dedup and rate
 limits, which is fine for one local process; `APP_ENV=production` requires Redis.
 
-Twilio must reach the webhook over public HTTPS. For development, run `ngrok http 8900`,
+Twilio must reach the webhook over public HTTPS. For a server, see
+[Expose it over HTTPS](docs/getting-started.md#expose-it-over-https) (bundled Caddy profile
+or a Cloudflare Tunnel; both publish only `/twilio/*`). For development, run `ngrok http 8900`,
 set `PUBLIC_BASE_URL=https://<ngrok-host>` in `.env`, and set Twilio's "A message comes in"
 URL to `https://<ngrok-host>/twilio/webhook`. Requests whose `X-Twilio-Signature` does not
 match `PUBLIC_BASE_URL` + path are rejected with `403`.

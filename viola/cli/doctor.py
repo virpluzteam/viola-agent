@@ -222,9 +222,16 @@ class Doctor:
             return
         self._add("Twilio", "credentials", OK, "accepted")
 
-        self._check_twilio_number(auth)
-        self._check_twilio_service(auth)
-        self._check_templates()
+        # One unreachable endpoint must not hide the remaining Twilio checks.
+        for name, check in (
+            ("number", lambda: self._check_twilio_number(auth)),
+            ("messaging service", lambda: self._check_twilio_service(auth)),
+            ("templates", self._check_templates),
+        ):
+            try:
+                check()
+            except httpx.HTTPError as exc:
+                self._add("Twilio", name, FAIL, f"cannot reach Twilio: {_short(str(exc))}")
 
     def _check_twilio_number(self, auth: tuple[str, str]) -> None:
         s = self.settings

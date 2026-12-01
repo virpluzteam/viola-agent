@@ -243,6 +243,22 @@ def test_missing_messaging_service_fails() -> None:
     assert _find(results, "Twilio", "messaging service").status == FAIL
 
 
+def test_unreachable_number_lookup_does_not_hide_other_twilio_checks() -> None:
+    services = FakeServices()
+    real = services.__call__
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        if "IncomingPhoneNumbers" in str(request.url):
+            raise httpx.ConnectTimeout("timed out", request=request)
+        return real(request)
+
+    results = _run(flaky, _settings(twilio_service_sid="MG" + "2" * 32))
+    assert _find(results, "Twilio", "number").status == FAIL
+    assert "cannot reach Twilio" in _find(results, "Twilio", "number").detail
+    assert _find(results, "Twilio", "messaging service").status == OK
+    assert _find(results, "Twilio", "templates").status == WARN
+
+
 def test_templates_not_created_warn() -> None:
     check = _find(_run(FakeServices()), "Twilio", "templates")
     assert check.status == WARN

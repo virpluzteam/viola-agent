@@ -289,6 +289,16 @@ VIOLA_HEARTBEAT_ENABLED=false
   - Dockerfile：`CMD serve --host 0.0.0.0 --port 8900`，`EXPOSE 8900`，`VOLUME /data`，内置 `HEALTHCHECK`；entrypoint 检查 `$VIOLA_DATA_DIR` 是否可写
   - 冒烟测试：用假凭据 `docker compose up --build`，两个服务都是 healthy；`/health` 200，`/v1/models` 无 key 401 / 有 key 200，未签名的 webhook 403，容器内 Redis ping 成功，进程以 UID 1000、无 capability 运行
 - [x] `.env.example`：只保留上面的目标格式（阶段 2 已提前完成）
+- [x] **可选的 Caddy（compose profile `caddy`）**（2026-12-01 加入）：设置 `COMPOSE_PROFILES=caddy` 和 `VIOLA_DOMAIN` 后，`docker compose up -d` 会多启动一个 Caddy，自动申请 HTTPS 证书，**只把 `/twilio/*` 和 `/health` 转发给 agent**，其他路径返回 404；`/v1/*` 只有设置 `VIOLA_PUBLIC_API=true` 才对外开放（server key 仍然生效）。默认不启用，不影响已经有反向代理的部署方。配置在 `infra/caddy/Caddyfile`，以 `cap_drop: ALL` + `NET_BIND_SERVICE` 运行
+  - 文档改为三种方式：自带 Caddy、Cloudflare **named** tunnel（只路由 `/twilio/*` 和 `/health`）、ngrok（仅测试）。原来文档里的 `cloudflared tunnel --url` 是临时 tunnel，每次重启地址都会变
+  - 2026-12-01 已用 Caddy 2.11.9 在本机实测（`VIOLA_DOMAIN=localhost`，Caddy 自签证书）：`/health` 200；带正确签名的 `/twilio/webhook` 202（说明经过 Caddy 后签名 URL 仍是 `https://<域名>/twilio/webhook`）；不带签名 403；`/`、`/webui/`、`/api/*`、`/v1/*` 都返回 Caddy 的 404；http 308 跳转到 https；`VIOLA_PUBLIC_API=true` 后 `/v1/models` 不带 key 401、带 key 200
+  - 实测发现并修复：`VIOLA_DOMAIN` 为空时 Caddy 不会使用 `{$VIOLA_DOMAIN:默认值}` 里的默认值，导致 Caddyfile 解析失败。占位值改由 compose 提供，并加了测试
+  - ⚠️ 还没测过 Let's Encrypt 签发真实证书：**发布前要用真实域名跑一次**
+- [x] **修复 `.env.example` 的行尾注释问题**（2026-12-01，发布前发现）：`KEY=   # 注释` 在 Docker Compose 和 systemd 下会把注释当成值（python-dotenv 不会，所以 pip 路径没出问题）。后果：`VIOLA_API_SERVER_KEY` 变成仓库里公开的注释文字，`/v1/*` 等于用公开的 key 开放；`REDIS_URL`、`PUBLIC_BASE_URL`、`TWILIO_SERVICE_SID` 也被注释覆盖。修法：
+  - `.env.example` 和文档里的注释都放到单独一行；`APP_ENV` 默认改为 `production`（原来 `.env.example` 里的 `development` 会覆盖 compose 的 production 默认值，Docker 部署实际跑在 development 模式）
+  - 启动时把值是注释（`# ...`）的设置当作空值，并打印警告；`Settings` 忽略空值（顺带修好：`VIOLA_DREAM_ENABLED=` 这样的空开关原来会让 `Settings()` 报错、`viola serve` 无法启动）
+  - 测试：`.env.example`、README、指南里不允许出现 `KEY=<空白>#`
+- [x] 顺带：`viola doctor` 的 Twilio 号码 / Messaging Service / 模板检查，某一项连不上时不再跳过其余几项
 - [ ] README：快速开始、Twilio webhook 配置（`https://<域名>/twilio/webhook`）、如何把 webhook 暴露到公网（cloudflared / ngrok / 反向代理）、模板同步、功能开关、备份 `/data`
 - [ ] 从代码自动生成 OpenAPI 文档（`/v1/chat/completions`、`/v1/notify`），作为对外的接口契约
 

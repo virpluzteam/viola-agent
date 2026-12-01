@@ -1,0 +1,30 @@
+# HTTPS front for viola (docker compose profile "caddy").
+#
+# Caddy gets and renews a certificate for VIOLA_DOMAIN by itself (ports 80 and 443 must be
+# reachable and the domain's DNS must point at this server).
+#
+# Only the routes Twilio needs are public. /v1/* (portal backend, /v1/notify) stays on the
+# Docker network and the host's 127.0.0.1:8900 unless VIOLA_PUBLIC_API=true.
+#
+# If VIOLA_DOMAIN is missing, Caddy reports certificate errors for
+# "viola-domain-not-set.invalid": set VIOLA_DOMAIN in .env. docker-compose.yml supplies that
+# placeholder too, because Caddy ignores the default below when the variable is set but empty.
+
+{$VIOLA_DOMAIN:viola-domain-not-set.invalid} {
+	@twilio path /twilio/* /health
+	handle @twilio {
+		reverse_proxy viola:8900
+	}
+
+	@api {
+		path /v1/*
+		expression {env.VIOLA_PUBLIC_API} == "true"
+	}
+	handle @api {
+		reverse_proxy viola:8900
+	}
+
+	handle {
+		respond 404
+	}
+}

@@ -1,6 +1,6 @@
 # Viola Agent — 通用化与发布计划（第一版发布）
 
-> 状态：阶段 0–4 已完成（阶段 0–3 在分支 `chore/phase-0-cleanup`，阶段 4 在分支 `claude/phase-4-notify-adce2a`，都未推送）
+> 状态：阶段 0–4 已完成（分支 `chore/phase-0-cleanup`，未推送）
 > 日期：2026-12-01（根据两轮评审意见修订）
 >
 > 相关文档：
@@ -216,7 +216,7 @@ VIOLA_WHATSAPP_BRIDGE_ENABLED=false   # 实验功能
 
 ### 阶段 4：通知模块（替代 notification-service）
 
-> ✅ 2026-12-01 完成，在分支 `claude/phase-4-notify-adce2a` 上（未推送）。`ruff check viola/` 全部通过，pytest 221 个全部通过（新增 `tests/notify/`，Twilio 全部 mock）。新增 `viola/notify/`（`catalog`、`window`、`store`、`service`、`twilio_content`），已删除 `docs/imported/`。和计划不同或计划没写到的地方：
+> ✅ 2026-12-01 完成，已合并到分支 `chore/phase-0-cleanup`（未推送）。`ruff check viola/` 全部通过，pytest 221 个全部通过（新增 `tests/notify/`，Twilio 全部 mock）。新增 `viola/notify/`（`catalog`、`window`、`store`、`service`、`twilio_content`），已删除 `docs/imported/`。和计划不同或计划没写到的地方：
 > - **幂等**：只有 `sent` 会原样返回第一次的结果；没有真正发出去的（`422`、`502`、生产环境 Redis 故障的 `503`）记为 `failed`，同一个 key、同样的内容可以重试（否则调用方只能换 key）。同一个 key 还在 `sending` 时再来请求返回 `409 in_progress`；进程在发送中途崩溃留下的 `sending` 不会被接管（宁可不发也不重复发），7 天后随记录一起过期
 > - SQLite 放在 `$VIOLA_DATA_DIR/viola.db` 的 `notify_idempotency` 表（阶段 5 的 `contacts` 表也会放在这个文件里），可以用 `VIOLA_DB_PATH` 改位置
 > - **窗口**：Redis key 是 `<prefix>:viola:last_inbound:<E.164>`，值是入站时间，TTL 24 小时；最后 60 秒按"已关闭"处理（避免消息到达 Meta 时刚好超时）。验签之后、去重之前记录，所以重复的 `MessageSid` 也会刷新窗口；生产环境 Redis 出错时 webhook 返回 503（和去重、限流一样）

@@ -354,7 +354,8 @@ curl https://agent.example.com/v1/chat/completions \
 - Each `user` and `session_id` pair gets its own conversation history.
 
 To send a WhatsApp message the agent starts, use `POST /v1/notify`; see the
-[README](../README.md#proactive-messages-and-templates) for the request and responses.
+[README](../README.md#calling-the-agent-from-your-backend) for an example. Every route, body
+and status code is described in [openapi.json](openapi.json) (OpenAPI 3.1).
 
 ---
 

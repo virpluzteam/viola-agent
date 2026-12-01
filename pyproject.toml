@@ -82,6 +82,7 @@ dev = [
     "ruff>=0.1.0",
     "pymupdf>=1.25.0",
     "fakeredis>=2.26.0",
+    "openapi-spec-validator>=0.7.1",
 ]
 
 [project.urls]

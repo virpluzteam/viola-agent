@@ -1,0 +1,1430 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "viola-agent API",
+    "version": "0.2.1",
+    "summary": "Self-hosted WhatsApp AI agent: portal API, notifications and the Twilio webhook",
+    "description": "Served by `viola serve` on one port. `/v1/*` is for the portal backend and other servers: every route needs `Authorization: Bearer <VIOLA_API_SERVER_KEY>` (or `VIOLA_API_SERVER_KEY_PREVIOUS` during rotation), except `/v1/media/{token}`. Without a configured key every `/v1/*` route returns 404.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://agent.example.com",
+      "description": "Your deployment"
+    }
+  ],
+  "tags": [
+    {
+      "name": "portal",
+      "description": "Server-to-server API (server key)"
+    },
+    {
+      "name": "twilio",
+      "description": "Called by Twilio"
+    },
+    {
+      "name": "ops",
+      "description": "Health and diagnostics"
+    }
+  ],
+  "paths": {
+    "/v1/chat/completions": {
+      "post": {
+        "tags": [
+          "portal"
+        ],
+        "operationId": "createChatCompletion",
+        "summary": "Talk to the agent as a portal user",
+        "description": "OpenAI-compatible chat completion, for the portal **backend** (never put the server key in a browser). The backend authenticates its user and passes it as `user`; the agent keeps the history per `portal:<user>:<session_id>` and bills `portal:<user>`. Tools follow the `portal` profile in `config.json`.\n\nEach `portal:<user>` may make 30 requests per 60 s (a backstop; the backend should rate-limit its users first). One turn runs per session at a time.",
+        "security": [
+          {
+            "serverKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatCompletionRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatCompletionMultipartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The reply. With `stream: true`, a `text/event-stream` of `ChatCompletionChunk` events ending with `data: [DONE]`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatCompletionResponse"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "Server-sent events. Each `data:` line is a `ChatCompletionChunk` (see `x-event-schema`); the last is `data: [DONE]`."
+                },
+                "x-event-schema": {
+                  "$ref": "#/components/schemas/ChatCompletionChunk"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad body: not exactly one user message, missing or bad `user` or `session_id`, remote image URL, or an unknown `model`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong server key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No server key is configured on this deployment: the API is off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "An uploaded file is over 10 MB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit for this user exceeded, or this session is already answering another request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The agent failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Redis is unavailable (production).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The agent did not answer within the request timeout.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/notify": {
+      "post": {
+        "tags": [
+          "portal"
+        ],
+        "operationId": "sendNotification",
+        "summary": "Send a proactive WhatsApp message",
+        "description": "Server-to-server only. Applies WhatsApp's 24-hour rule: free text inside the window, an approved template outside it, otherwise nothing (422).",
+        "security": [
+          {
+            "serverKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`status`: sent. Sent (`mode` is `text` or `template`), or the stored result of an earlier send with the same `idempotency_key` (`replayed: true`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`status`: invalid_request. Bad request: missing `idempotency_key`, bad number, unknown template, missing variables, or neither `template_id` nor `fallback_text`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong server key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No server key is configured on this deployment: the API is off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`status`: idempotency_conflict, in_progress. `idempotency_conflict`: the key was used with a different body. `in_progress`: the first request with this key is still sending. `in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`status`: template_required. Not sent: the 24-hour window is closed and there is no approved template. A rule, not a failure; `reason` says what is missing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`status`: twilio_error. Twilio refused or failed the send. Safe to retry with the same key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Redis is unavailable (production): the window can't be checked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/models": {
+      "get": {
+        "tags": [
+          "portal"
+        ],
+        "operationId": "listModels",
+        "summary": "The one model this deployment answers as",
+        "security": [
+          {
+            "serverKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The configured model.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong server key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No server key is configured on this deployment: the API is off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/media/{token}": {
+      "get": {
+        "tags": [
+          "portal"
+        ],
+        "operationId": "getMedia",
+        "summary": "Download a file the agent produced",
+        "description": "The signed token from `message.media[].token` is the credential; no server key is needed. Tokens expire after 1 hour.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, as an attachment.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or expired token, or the API is off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/diag": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "getDiagnostics",
+        "summary": "MCP servers and tool count",
+        "security": [
+          {
+            "serverKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configured and connected MCP servers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong server key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No server key is configured on this deployment: the API is off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "getHealth",
+        "summary": "Liveness",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The process is up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/twilio/webhook": {
+      "post": {
+        "tags": [
+          "twilio"
+        ],
+        "operationId": "twilioInbound",
+        "summary": "Twilio inbound WhatsApp message",
+        "description": "Set this as \"A message comes in\" in Twilio. Registered only when `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` are set. The signature is checked against `PUBLIC_BASE_URL` + path. The reply is generated in the background and sent through Twilio, not in this response.\n\nEach sender may send 30 messages per 60 s; a repeated `MessageSid` within 24 h is ignored.",
+        "security": [
+          {
+            "twilioSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/TwilioInboundForm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ignored: duplicate `MessageSid`, or no sender."
+          },
+          "202": {
+            "description": "Accepted; the reply follows asynchronously."
+          },
+          "403": {
+            "description": "Bad or missing `X-Twilio-Signature`."
+          },
+          "429": {
+            "description": "This sender's rate limit is exceeded."
+          },
+          "503": {
+            "description": "Redis is unavailable (production)."
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "twilio"
+        ],
+        "operationId": "twilioProbe",
+        "summary": "Plain-text probe",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "`ok`",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/twilio/status": {
+      "post": {
+        "tags": [
+          "twilio"
+        ],
+        "operationId": "twilioStatusCallback",
+        "summary": "Twilio status callback (acknowledged, ignored)",
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "Acknowledged."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AssistantMessage": {
+        "properties": {
+          "role": {
+            "const": "assistant",
+            "title": "Role",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MediaAttachment"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Files the agent produced, if any.",
+            "title": "Media"
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Metadata"
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "AssistantMessage",
+        "type": "object"
+      },
+      "ChatCompletionChunk": {
+        "description": "One `data:` event of a streamed response.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "object": {
+            "const": "chat.completion.chunk",
+            "title": "Object",
+            "type": "string"
+          },
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/ChunkChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "object",
+          "created",
+          "model",
+          "choices"
+        ],
+        "title": "ChatCompletionChunk",
+        "type": "object"
+      },
+      "ChatCompletionMultipartRequest": {
+        "description": "multipart/form-data body, for file uploads.",
+        "properties": {
+          "user": {
+            "description": "Same as in the JSON body.",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[^\\s:]+$",
+            "title": "User",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The user's text. Defaults to a request to analyse the files.",
+            "title": "Message"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Same as in the JSON body.",
+            "title": "Session Id"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Same as in the JSON body.",
+            "title": "Model"
+          },
+          "files": {
+            "description": "Files to attach (field name `files` or `file`), at most 10 MB each.",
+            "items": {
+              "format": "binary",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user"
+        ],
+        "title": "ChatCompletionMultipartRequest",
+        "type": "object"
+      },
+      "ChatCompletionRequest": {
+        "description": "JSON body. The agent keeps the conversation history, so send only the new message.",
+        "examples": [
+          {
+            "messages": [
+              {
+                "content": "What are your opening hours?",
+                "role": "user"
+              }
+            ],
+            "session_id": "support-7",
+            "user": "u_42"
+          }
+        ],
+        "properties": {
+          "messages": {
+            "description": "Exactly one message with role `user`.",
+            "items": {
+              "$ref": "#/components/schemas/UserMessage"
+            },
+            "maxItems": 1,
+            "minItems": 1,
+            "title": "Messages",
+            "type": "array"
+          },
+          "user": {
+            "description": "The portal user, as authenticated by the portal backend. Billed as `portal:<user>`. No spaces, control characters or `:`.",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[^\\s:]+$",
+            "title": "User",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "pattern": "^\\S+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Conversation within this user's sessions. The session is `portal:<user>:<session_id>`. Empty or missing means `default`.",
+            "title": "Session Id"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional. Must equal the id returned by `GET /v1/models` if given.",
+            "title": "Model"
+          },
+          "stream": {
+            "default": false,
+            "description": "`true` returns `text/event-stream` with `chat.completion.chunk` events, ending with `data: [DONE]`.",
+            "title": "Stream",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "messages",
+          "user"
+        ],
+        "title": "ChatCompletionRequest",
+        "type": "object"
+      },
+      "ChatCompletionResponse": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "object": {
+            "const": "chat.completion",
+            "title": "Object",
+            "type": "string"
+          },
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          }
+        },
+        "required": [
+          "id",
+          "object",
+          "created",
+          "model",
+          "choices",
+          "usage"
+        ],
+        "title": "ChatCompletionResponse",
+        "type": "object"
+      },
+      "Choice": {
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "message": {
+            "$ref": "#/components/schemas/AssistantMessage"
+          },
+          "finish_reason": {
+            "const": "stop",
+            "title": "Finish Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "message",
+          "finish_reason"
+        ],
+        "title": "Choice",
+        "type": "object"
+      },
+      "ChunkChoice": {
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "delta": {
+            "$ref": "#/components/schemas/ChunkDelta"
+          },
+          "finish_reason": {
+            "anyOf": [
+              {
+                "const": "stop",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish Reason"
+          }
+        },
+        "required": [
+          "index",
+          "delta",
+          "finish_reason"
+        ],
+        "title": "ChunkChoice",
+        "type": "object"
+      },
+      "ChunkDelta": {
+        "properties": {
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Content"
+          }
+        },
+        "title": "ChunkDelta",
+        "type": "object"
+      },
+      "DiagResponse": {
+        "properties": {
+          "mcp_servers_configured": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mcp Servers Configured",
+            "type": "array"
+          },
+          "mcp_servers_connected": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mcp Servers Connected",
+            "type": "array"
+          },
+          "mcp_servers_failed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mcp Servers Failed",
+            "type": "array"
+          },
+          "mcp_tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mcp Tools",
+            "type": "array"
+          },
+          "tools_total": {
+            "title": "Tools Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mcp_servers_configured",
+          "mcp_servers_connected",
+          "mcp_servers_failed",
+          "mcp_tools",
+          "tools_total"
+        ],
+        "title": "DiagResponse",
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "description": "`invalid_request_error`, `authentication_error`, `not_found`, `rate_limit_error`, `server_error` or `service_unavailable`",
+            "title": "Type",
+            "type": "string"
+          },
+          "code": {
+            "description": "Same as the HTTP status",
+            "title": "Code",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "message",
+          "type",
+          "code"
+        ],
+        "title": "ErrorDetail",
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "description": "OpenAI-style error body used by every `/v1/*` route except `/v1/notify` results.",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "ImagePart": {
+        "properties": {
+          "type": {
+            "const": "image_url",
+            "title": "Type",
+            "type": "string"
+          },
+          "image_url": {
+            "$ref": "#/components/schemas/ImageUrl"
+          }
+        },
+        "required": [
+          "type",
+          "image_url"
+        ],
+        "title": "ImagePart",
+        "type": "object"
+      },
+      "ImageUrl": {
+        "properties": {
+          "url": {
+            "description": "A base64 `data:` URL. Remote URLs are rejected with 400; upload files with multipart/form-data instead.",
+            "examples": [
+              "data:image/png;base64,iVBORw0KGgo..."
+            ],
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "ImageUrl",
+        "type": "object"
+      },
+      "MediaAttachment": {
+        "properties": {
+          "token": {
+            "description": "Download it with `GET /v1/media/{token}` within 1 hour.",
+            "title": "Token",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "filename",
+          "content_type"
+        ],
+        "title": "MediaAttachment",
+        "type": "object"
+      },
+      "ModelInfo": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "object": {
+            "const": "model",
+            "title": "Object",
+            "type": "string"
+          },
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          },
+          "owned_by": {
+            "title": "Owned By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "object",
+          "created",
+          "owned_by"
+        ],
+        "title": "ModelInfo",
+        "type": "object"
+      },
+      "ModelList": {
+        "properties": {
+          "object": {
+            "const": "list",
+            "title": "Object",
+            "type": "string"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ModelInfo"
+            },
+            "title": "Data",
+            "type": "array"
+          }
+        },
+        "required": [
+          "object",
+          "data"
+        ],
+        "title": "ModelList",
+        "type": "object"
+      },
+      "NotifyRequest": {
+        "description": "Send one proactive WhatsApp message under the 24-hour rule.\n\nInside the 24-hour window with `fallback_text`: the text is sent. Otherwise the\napproved `template_id` is sent. With neither possible nothing is sent (422).",
+        "examples": [
+          {
+            "fallback_text": "Hi! Your appointment is tomorrow at 10:00.",
+            "idempotency_key": "appt-123-reminder",
+            "template_id": "reminder",
+            "to": "+85212345678",
+            "variables": {
+              "reminder_text": "your appointment is tomorrow at 10:00"
+            }
+          }
+        ],
+        "properties": {
+          "to": {
+            "description": "WhatsApp number in E.164 form.",
+            "examples": [
+              "+85212345678"
+            ],
+            "title": "To",
+            "type": "string"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A template from the deployment's catalogue (`templates.yaml`).",
+            "title": "Template Id"
+          },
+          "variables": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Template variables by position (`\"1\"`) or by name.",
+            "title": "Variables"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Template locale. Missing or without an approved template: `en`.",
+            "title": "Locale"
+          },
+          "fallback_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Free text, used only while the 24-hour window is open.",
+            "title": "Fallback Text"
+          },
+          "idempotency_key": {
+            "description": "Required. A repeated key never sends twice: the first result is returned for 7 days. A key whose send failed may be retried with the same body.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Idempotency Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "idempotency_key"
+        ],
+        "title": "NotifyRequest",
+        "type": "object"
+      },
+      "NotifyResponse": {
+        "description": "The outcome. The HTTP status follows `status`.",
+        "properties": {
+          "status": {
+            "enum": [
+              "sent",
+              "template_required",
+              "twilio_error",
+              "idempotency_conflict",
+              "in_progress",
+              "invalid_request"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "default": "",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "text",
+                  "template"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mode"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "To"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Template Id"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Locale"
+          },
+          "content_sid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Content Sid"
+          },
+          "message_sids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Message Sids",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why it was not sent, when it wasn't.",
+            "title": "Reason"
+          },
+          "replayed": {
+            "default": false,
+            "description": "`true` when this is the stored result of an earlier call.",
+            "title": "Replayed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "NotifyResponse",
+        "type": "object"
+      },
+      "TextPart": {
+        "properties": {
+          "type": {
+            "const": "text",
+            "title": "Type",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "text"
+        ],
+        "title": "TextPart",
+        "type": "object"
+      },
+      "TwilioInboundForm": {
+        "additionalProperties": true,
+        "description": "The form Twilio posts (abridged; Twilio sends more fields).",
+        "properties": {
+          "From": {
+            "examples": [
+              "whatsapp:+85212345678"
+            ],
+            "title": "From",
+            "type": "string"
+          },
+          "To": {
+            "examples": [
+              "whatsapp:+14155238886"
+            ],
+            "title": "To",
+            "type": "string"
+          },
+          "Body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Body"
+          },
+          "MessageSid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Messagesid"
+          },
+          "NumMedia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Nummedia"
+          }
+        },
+        "required": [
+          "From",
+          "To"
+        ],
+        "title": "TwilioInboundForm",
+        "type": "object"
+      },
+      "Usage": {
+        "properties": {
+          "prompt_tokens": {
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "completion_tokens": {
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt_tokens",
+          "completion_tokens",
+          "total_tokens"
+        ],
+        "title": "Usage",
+        "type": "object"
+      },
+      "UserMessage": {
+        "properties": {
+          "role": {
+            "const": "user",
+            "title": "Role",
+            "type": "string"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TextPart"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ImagePart"
+                    }
+                  ]
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Content"
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "UserMessage",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "serverKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "`VIOLA_API_SERVER_KEY`. Server-side only."
+      },
+      "twilioSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Twilio-Signature",
+        "description": "HMAC-SHA1 of the URL and form, keyed with `TWILIO_AUTH_TOKEN`."
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # Viola Agent — 通用化与发布计划（第一版发布）
 
-> 状态：阶段 0–6 已完成（阶段 6 的 README 完整版和 OpenAPI 文档未做），阶段 7 发布流程已写好、待打 tag
+> 状态：阶段 0–7 已完成。`v0.2.1` 已发布（PyPI、GHCR、GitHub release）；阶段 6 的 README 和 OpenAPI 在发布之后完成，随下一个版本发布
 > 日期：2026-12-01（根据两轮评审意见修订）
 >
 > 相关文档：
@@ -299,12 +299,19 @@ VIOLA_HEARTBEAT_ENABLED=false
   - 启动时把值是注释（`# ...`）的设置当作空值，并打印警告；`Settings` 忽略空值（顺带修好：`VIOLA_DREAM_ENABLED=` 这样的空开关原来会让 `Settings()` 报错、`viola serve` 无法启动）
   - 测试：`.env.example`、README、指南里不允许出现 `KEY=<空白>#`
 - [x] 顺带：`viola doctor` 的 Twilio 号码 / Messaging Service / 模板检查，某一项连不上时不再跳过其余几项；`SECURITY.md` 改为新包名；compose 注释说明本地构建要设 `VIOLA_IMAGE=viola-agent:local`，否则会被 `docker compose pull` 覆盖
-- [ ] README：快速开始、Twilio webhook 配置（`https://<域名>/twilio/webhook`）、如何把 webhook 暴露到公网（cloudflared / ngrok / 反向代理）、模板同步、功能开关、备份 `/data`
-- [ ] 从代码自动生成 OpenAPI 文档（`/v1/chat/completions`、`/v1/notify`），作为对外的接口契约
+- [x] README：快速开始、Twilio webhook 配置（`https://<域名>/twilio/webhook`）、如何把 webhook 暴露到公网（cloudflared / ngrok / 反向代理）、模板同步、功能开关、备份 `/data`
+- [x] 从代码自动生成 OpenAPI 文档（`/v1/chat/completions`、`/v1/notify`），作为对外的接口契约
+  > ✅ 2026-12-01 完成（在 `v0.2.1` 之后，不在这个版本里）：
+  > - `viola/api/openapi.py`：请求和响应写成 Pydantic 模型，加上从代码读取的限制和状态码（`MAX_ID_LENGTH`、portal 和 WhatsApp 的限流、`notify.service.HTTP_STATUS`、文件大小上限），生成 OpenAPI 3.1。覆盖 `viola serve` 的全部路由（`/v1/*`、`/health`、`/twilio/*`），不只是计划里的两个
+  > - `viola openapi [--output]` 输出文档；提交的副本在 `docs/openapi.json`
+  > - handler 的校验**没有改**，模型只描述格式，所以错误信息和状态码不变。代价是模型和 handler 之间靠测试保持一致：`tests/api/test_openapi.py`（12 个）检查文档是合法的 OpenAPI 3.1、`docs/openapi.json` 是最新的、`create_app` 注册的路由和文档完全一致、`/v1/*` 都要 server key（`/v1/media` 除外）、notify 的状态和字段与 `NotifyResult` 一致，以及真实的响应（chat completion、SSE chunk、models、health、401 错误）能通过对应模型的校验
+  > - 文档里带版本号，所以改版本号时要重新生成（README 的发布步骤已写明；忘了的话测试会失败）
+  > - dev 依赖新增 `openapi-spec-validator`
+  > - README 重写：快速开始（Docker / pip）、暴露到公网的四种方式、Twilio 配置、模板、从后端调用（chat + notify）、配置分工、功能开关、数据和备份、更新、开发和发布
 
 ### 阶段 7：发布
 
-> 🚧 2026-12-01：发布流程已写好，**还没打 tag**。需要先完成下面"发布前需要人工做的"几步，然后推送 `v0.2.1`。和计划不同或计划没写到的地方：
+> ✅ 2026-12-01 `v0.2.1` 已发布：PyPI `viola-agent 0.2.1`（wheel + sdist）、GHCR `ghcr.io/virpluzteam/viola-agent` 的 `0.2.1` / `0.2` / `latest`（amd64 + arm64）、GitHub release。第一次 CI 失败过一次（`setup-uv` 没有 `v10` 这种主版本 tag；`.gitleaksignore` 的注释里引用了被忽略的值，被 gitleaks 当成泄露），已修复。和计划不同或计划没写到的地方：
 > - **镜像**推送到 GHCR：`ghcr.io/virpluzteam/viola-agent`，tag 为 `0.2.1`、`0.2`、`latest`（预发布版本不打 `latest`），带 provenance 和 SBOM。`docker-compose.yml` 默认用这个镜像（`VIOLA_IMAGE` 可以固定版本），`docker compose up -d --build` 仍然可以从源码构建
 > - **包名**改为 `viola-agent`，版本 `0.2.1`。`dev` 从 extras 移到 PEP 735 的 `[dependency-groups]`，发布出去的包信息里只有 `[twilio]`。删除了 `wecom`、`weixin`、`msteams`、`matrix`、`discord`、`langsmith`、`pdf`、`olostep`（内置渠道早已删除；PDF 和 Olostep 的代码按需导入，缺包时会提示 `pip install`）
 > - **Dockerfile** 改为两阶段：第一阶段 `uv build --wheel`，第二阶段安装这个 wheel（`viola_agent-*.whl[twilio]`），运行镜像里没有源码。依赖单独一层，只在 `pyproject.toml` 变化时重装
@@ -316,11 +323,11 @@ VIOLA_HEARTBEAT_ENABLED=false
 - [x] Docker 镜像（多架构：amd64 / arm64），推送到 GHCR
 - [x] pip 包 `viola-agent`，extras 只有 `[twilio]`；Docker 镜像就用这个包构建
 - [x] CI：lint、测试、secret 扫描、构建镜像、打 tag 时自动发布
-- [ ] 发布前需要人工做的：
-  - [ ] 在 PyPI 上为 `viola-agent` 添加 trusted publisher（仓库 `virpluzteam/viola-agent`，workflow `release.yml`，environment `pypi`）
-  - [ ] 在 GitHub 仓库建 `pypi` environment（可以加上需要人工批准）
-  - [ ] 推送到 `main`，确认 CI 全绿
-  - [ ] `git tag v0.2.1 && git push origin v0.2.1`
+- [x] 发布前需要人工做的：
+  - [x] 在 PyPI 上为 `viola-agent` 添加 trusted publisher（仓库 `virpluzteam/viola-agent`，workflow `release.yml`，environment `pypi`）
+  - [x] 在 GitHub 仓库建 `pypi` environment（可以加上需要人工批准）
+  - [x] 推送到 `main`，确认 CI 全绿
+  - [x] `git tag v0.2.1 && git push origin v0.2.1`
   - [ ] ~~第一次推送后，把 GHCR 的 `viola-agent` package 改成 public~~ → 2026-12-01 决定：仓库**暂时保持 private**，镜像也保持 private（只有组织成员或带 `read:packages` token 的人能拉取）；仓库公开时再改成 public
   - 注意：PyPI 发布**照常保留**（已决定），所以打 tag 后 wheel 和 sdist（含全部 `viola/` 源码）会在 PyPI 上公开，即使仓库是 private
 

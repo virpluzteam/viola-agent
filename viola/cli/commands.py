@@ -991,6 +991,24 @@ def doctor(
     raise typer.Exit(1 if counts[FAIL] else 0)
 
 
+@app.command()
+def openapi(
+    output: str | None = typer.Option(
+        None, "--output", "-o", help="Write to this file instead of stdout"
+    ),
+):
+    """Print the OpenAPI 3.1 description of the `viola serve` HTTP API."""
+    from viola.api.openapi import render_openapi
+
+    text = render_openapi()
+    if output is None:
+        print(text, end="")
+        return
+    path = Path(output).expanduser()
+    path.write_text(text, encoding="utf-8")
+    console.print(f"Wrote {path}")
+
+
 # ============================================================================
 # Gateway / Server
 # ============================================================================

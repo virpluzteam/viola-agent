@@ -219,12 +219,12 @@ def sync_templates(
     return reports
 
 
-def refresh_status(
+def approval_statuses(
     client: ContentClient,
     *,
     only: str | None = None,
 ) -> list[TemplateReport]:
-    """Ask Twilio for each template's approval status and refresh the map."""
+    """Ask Twilio for each template's approval status. Read-only: the map is not saved."""
     sid_map = load_sid_map()
     reports: list[TemplateReport] = []
     for template, locale in _selected(only):
@@ -234,7 +234,21 @@ def refresh_status(
             reports.append(TemplateReport(key, None, "not created", "run `viola templates sync`"))
             continue
         status, rejection = client.approval(sid)
-        update_entry(sid_map, key, status=status, rejection_reason=rejection)
         reports.append(TemplateReport(key, sid, status, "checked", rejection))
+    return reports
+
+
+def refresh_status(
+    client: ContentClient,
+    *,
+    only: str | None = None,
+) -> list[TemplateReport]:
+    """Ask Twilio for each template's approval status and refresh the map."""
+    reports = approval_statuses(client, only=only)
+    sid_map = load_sid_map()
+    for report in reports:
+        if report.sid:
+            update_entry(sid_map, report.key, status=report.status,
+                         rejection_reason=report.rejection_reason)
     save_sid_map(sid_map)
     return reports

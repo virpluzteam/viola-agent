@@ -104,6 +104,21 @@ def _db() -> sqlite3.Connection:
     return db
 
 
+def outbox_counts() -> tuple[int, int]:
+    """``(waiting, rejected)`` records in the outbox. Read-only; ``(0, 0)`` if none exists."""
+    path = outbox_path()
+    if not path.is_file():
+        return 0, 0
+    with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)) as db:
+        try:
+            row = db.execute(
+                "SELECT COALESCE(SUM(rejected = 0), 0), COALESCE(SUM(rejected = 1), 0) FROM outbox"
+            ).fetchone()
+        except sqlite3.OperationalError:  # file exists but the table was never created
+            return 0, 0
+    return int(row[0]), int(row[1])
+
+
 def _insert(key: str, body: dict[str, Any]) -> None:
     with closing(_db()) as db, db:
         db.execute(

@@ -88,7 +88,7 @@ portal 浏览器 ──(portal 自己的登录)──▶ portal 后端 ──(se
 - `notebook_edit`
 - **用 stdio 命令启动的 MCP server**：它在本机以 agent 的权限运行任意命令，等同于 shell。它的工具只能用写明这个 server 的 `mcp:<server>:...` 或者工具完整名字开启，`*` 和 `mcp_<server>_*` 这类通配都不算。HTTP / SSE 方式连接的 MCP 不在此列
 
-`viola doctor` 还没有做（阶段 6），目前只有 `viola serve` 启动时打印警告。
+`viola serve` 启动时打印警告，`viola doctor` 的 Config 部分也会列出（阶段 6）。
 
 ### 实现
 

@@ -267,7 +267,14 @@ VIOLA_HEARTBEAT_ENABLED=false
 ### 阶段 6：上手体验
 
 - [x] ~~改造 `viola onboard` 为交互式向导~~ → **改为写文档**（2026-12-01 决定：不做交互式向导）：[docs/getting-started.md](docs/getting-started.md) 逐项说明 `.env` 每个变量（必填/可选、去哪里拿、Docker 下哪些不用填）、启动、暴露公网、接 Twilio、模板、可选的 `config.json`（转写语言、profile 工具、MCP）和 workspace 人设文件、备份、排错；README 顶部链接过去。`config.json` 不是必需的，部署方只在需要时手写。现有的 `viola onboard` 保持不变（gateway / 其他渠道用）
-- [ ] `viola doctor`：逐项检查并报告结果，"凭据能用"和"功能能用"分开报告：
+- [x] `viola doctor`：逐项检查并报告结果，"凭据能用"和"功能能用"分开报告：
+  > ✅ 2026-12-01 完成：`viola/cli/doctor.py`，`viola doctor [--public] [--json]`，有失败时退出码 1。所有检查只读（不在 Twilio 创建资源、不发计费记录、不改 `$VIOLA_DATA_DIR` 下的文件；为此把 `templates status` 的查询拆出只读的 `approval_statuses`，计费 outbox 用只读方式统计）。和计划不同或计划没写到的地方：
+  > - 多了 Settings（`.env` 必填项、data 目录可写、`PUBLIC_BASE_URL` 格式）和 Config（`config.json` 能否加载、每个 profile 的工具）两组
+  > - Twilio：账号状态必须是 active；号码不在 IncomingPhoneNumbers 里只给警告（WhatsApp sender 可能是别的方式注册的），沙盒号码 `+14155238886` 也是警告；配了 `TWILIO_SERVICE_SID` 才检查 Messaging Service
+  > - LLM：用 `LLM_MODEL_DEFAULT` 发一次 `max_tokens=16` 的请求，401/403/402 算凭据失败，400/404/422 算模型失败；转写模型只检查有没有设置（需要音频，不实际调用）
+  > - Billing：计费服务没有约定的健康检查接口，先试 `GET /health`，404 视为"能连上"；token 是否有效只能靠 outbox 里有没有被拒绝的记录来判断
+  > - 公网地址：只有加 `--public` 才检查，调用 `PUBLIC_BASE_URL/twilio/webhook`
+  > - 测试：`tests/command/test_doctor.py`（31 个，HTTP 全部 mock）；用假凭据实际跑过本机和容器内（容器内 Redis PING 成功）
   - Twilio：凭据有效 / 号码属于这个账号 / 每个模板的审核状态
   - LLM：发一次请求成功
   - Billing：健康检查通过 / 计费已开启还是已关闭

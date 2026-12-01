@@ -161,6 +161,33 @@ Check that it's running:
 curl http://127.0.0.1:8900/health          # {"status": "ok"}
 ```
 
+### Check every credential: `viola doctor`
+
+```bash
+docker compose exec viola viola doctor
+```
+
+`viola doctor` tests each setting against the real service and prints one line per check:
+`✓` ok, `!` warning, `✗` failure, `-` skipped. For each service it reports separately
+whether the **credentials** are accepted and whether the **feature** works with them:
+
+| Section | What it checks |
+|---|---|
+| Settings | Required `.env` values, the data folder is writable, `PUBLIC_BASE_URL` has the right form |
+| Config | `config.json` loads; the tools each channel may use, flagging high-risk ones; MCP servers |
+| Twilio | Credentials accepted and account active; the WhatsApp number belongs to the account; the Messaging Service exists; how many templates are approved |
+| LLM | One tiny request to `LLM_MODEL_DEFAULT`: is the key accepted, does the model answer; whether a transcription model is set |
+| Billing | The service is reachable; whether any usage records were rejected or are still waiting |
+| Redis | `PING` |
+| Public URL | With `--public` only: calls `PUBLIC_BASE_URL/twilio/webhook` over the internet, the way Twilio will |
+
+It changes nothing: no Twilio resources, no billing records, no files. The LLM check costs
+a few tokens. It exits with code `1` if any check fails, so you can use it in scripts.
+`--json` prints machine-readable results.
+
+Run it after every change to `.env`. Run it inside the container as shown, so it sees the
+same environment and Redis as the agent.
+
 **Linux note.** The agent runs as UID 1000 and writes to `./data`. If it reports
 `/data is not writable`, run `sudo chown -R 1000:1000 ./data`.
 
@@ -357,6 +384,8 @@ requires Redis. Background tasks (cron, proactive delivery) are off unless you s
 ---
 
 ## Troubleshooting
+
+Start with `docker compose exec viola viola doctor`. It finds most of the problems below.
 
 | Symptom | Cause |
 |---|---|

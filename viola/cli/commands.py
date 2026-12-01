@@ -64,6 +64,7 @@ from prompt_toolkit.history import FileHistory
 from prompt_toolkit.patch_stdout import patch_stdout
 from rich.console import Console
 from rich.markdown import Markdown
+from rich.markup import escape
 from rich.table import Table
 from rich.text import Text
 
@@ -928,6 +929,58 @@ def serve(
     api_app.on_cleanup.append(on_cleanup)
 
     web.run_app(api_app, host=host, port=port, print=lambda msg: logger.info(msg))
+
+
+@app.command()
+def doctor(
+    public: bool = typer.Option(
+        False, "--public", help="Also call PUBLIC_BASE_URL/twilio/webhook over the internet"
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Print the results as JSON"),
+    config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
+):
+    """Check that .env, config.json and every external service actually work."""
+    import json as _json
+
+    from viola.cli.doctor import FAIL, OK, SKIP, WARN, has_failures, run_doctor
+    from viola.settings import get_settings
+
+    if config:
+        from viola.config.loader import set_config_path
+
+        set_config_path(Path(config).expanduser().resolve())
+    _set_log_level("ERROR")
+
+    results = run_doctor(get_settings(), check_public=public)
+    if as_json:
+        print(_json.dumps([r.to_dict() for r in results], indent=2, ensure_ascii=False))
+        raise typer.Exit(1 if has_failures(results) else 0)
+
+    marks = {
+        OK: "[green]✓[/green]",
+        WARN: "[yellow]![/yellow]",
+        FAIL: "[red]✗[/red]",
+        SKIP: "[dim]-[/dim]",
+    }
+    sections: dict[str, list] = {}
+    for r in results:
+        sections.setdefault(r.section, []).append(r)
+    for section, rows in sections.items():
+        console.print(f"\n[bold]{section}[/bold]")
+        table = Table(box=None, show_header=False, padding=(0, 1, 0, 2))
+        table.add_column(width=1, no_wrap=True)
+        table.add_column(width=20, no_wrap=True)
+        table.add_column(overflow="fold")
+        for r in rows:
+            detail = escape(r.detail)
+            table.add_row(marks[r.status], r.name, f"[dim]{detail}[/dim]" if r.status == SKIP else detail)
+        console.print(table)
+
+    counts = {s: sum(1 for r in results if r.status == s) for s in (OK, WARN, FAIL)}
+    console.print(
+        f"\n{counts[OK]} ok, {counts[WARN]} warning(s), {counts[FAIL]} failure(s)"
+    )
+    raise typer.Exit(1 if counts[FAIL] else 0)
 
 
 # ============================================================================

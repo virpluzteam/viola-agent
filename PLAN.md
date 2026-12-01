@@ -1,6 +1,6 @@
 # Viola Agent — 通用化与发布计划（第一版发布）
 
-> 状态：阶段 0–4 已完成（分支 `chore/phase-0-cleanup`，未推送）
+> 状态：阶段 0–4 已完成，已推送到 `main`
 > 日期：2026-12-01（根据两轮评审意见修订）
 >
 > 相关文档：
@@ -117,7 +117,7 @@ VIOLA_HEARTBEAT_ENABLED=false
 
 ### 阶段 0：留档与仓库清理
 
-> ✅ 2026-12-01 完成，在分支 `chore/phase-0-cleanup` 上（未推送）。存档在本地分支 `egg-hr-legacy` 和同名 tag（commit `d8c6af2`）。
+> ✅ 2026-12-01 完成，已推送到 `main`。存档在本地分支 `egg-hr-legacy` 和同名 tag（commit `d8c6af2`）。
 
 每一步单独一个 commit。**本阶段搬目录之前，路径仍然是旧路径**（带 `agentic-ai/viola-agent/` 前缀）。
 
@@ -141,7 +141,7 @@ VIOLA_HEARTBEAT_ENABLED=false
 
 ### 阶段 1：删除业务代码
 
-> ✅ 2026-12-01 完成，在分支 `chore/phase-0-cleanup` 上（未推送）。
+> ✅ 2026-12-01 完成，已推送到 `main`。
 
 （路径相对于新的根目录）
 
@@ -168,7 +168,7 @@ VIOLA_HEARTBEAT_ENABLED=false
 
 ### 阶段 2：进程、配置、Redis 与计费
 
-> ✅ 2026-12-01 完成，在分支 `chore/phase-0-cleanup` 上（未推送）。`ruff check viola/` 全部通过，pytest 142 个全部通过；另外用假凭据实际启动 `viola serve` 跑通了 webhook 全流程（验签 → 202 → 去重 → 调 LLM → Twilio 发送）。
+> ✅ 2026-12-01 完成，已推送到 `main`。`ruff check viola/` 全部通过，pytest 142 个全部通过；另外用假凭据实际启动 `viola serve` 跑通了 webhook 全流程（验签 → 202 → 去重 → 调 LLM → Twilio 发送）。
 
 - [x] **单进程**：Twilio webhook 移到 `viola/api/twilio_webhook.py`（aiohttp），由 `viola serve` 提供：`POST /twilio/webhook`、`GET /twilio/webhook`（探测）、`POST /twilio/status`（状态回调）。webhook 在进程内直接调用 agent，不再 HTTP 自调用。已删除 `main.py`、`start_webhook_local.sh`、FastAPI / uvicorn 依赖。只有配置了 `TWILIO_ACCOUNT_SID` 和 `TWILIO_AUTH_TOKEN` 时才注册这些路由
 - [x] **补上原来就没有的安全措施**：
@@ -214,7 +214,7 @@ VIOLA_HEARTBEAT_ENABLED=false
 
 ### 阶段 4：通知模块（替代 notification-service）
 
-> ✅ 2026-12-01 完成，已合并到分支 `chore/phase-0-cleanup`（未推送）。`ruff check viola/` 全部通过，pytest 221 个全部通过（新增 `tests/notify/`，Twilio 全部 mock）。新增 `viola/notify/`（`catalog`、`window`、`store`、`service`、`twilio_content`），已删除 `docs/imported/`。和计划不同或计划没写到的地方：
+> ✅ 2026-12-01 完成，已推送到 `main`。`ruff check viola/` 全部通过，pytest 221 个全部通过（新增 `tests/notify/`，Twilio 全部 mock）。新增 `viola/notify/`（`catalog`、`window`、`store`、`service`、`twilio_content`），已删除 `docs/imported/`。和计划不同或计划没写到的地方：
 > - **幂等**：只有 `sent` 会原样返回第一次的结果；没有真正发出去的（`422`、`502`、生产环境 Redis 故障的 `503`）记为 `failed`，同一个 key、同样的内容可以重试（否则调用方只能换 key）。同一个 key 还在 `sending` 时再来请求返回 `409 in_progress`；进程在发送中途崩溃留下的 `sending` 不会被接管（宁可不发也不重复发），7 天后随记录一起过期
 > - SQLite 放在 `$VIOLA_DATA_DIR/viola.db` 的 `notify_idempotency` 表，可以用 `VIOLA_DB_PATH` 改位置
 > - **窗口**：Redis key 是 `<prefix>:viola:last_inbound:<E.164>`，值是入站时间，TTL 24 小时；最后 60 秒按"已关闭"处理（避免消息到达 Meta 时刚好超时）。验签之后、去重之前记录，所以重复的 `MessageSid` 也会刷新窗口；生产环境 Redis 出错时 webhook 返回 503（和去重、限流一样）

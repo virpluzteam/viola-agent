@@ -1,45 +1,49 @@
-x-common-config: &common-config
-  build:
-    context: .
-    dockerfile: Dockerfile
-  volumes:
-    - ~/.viola:/home/viola/.viola
-  cap_drop:
-    - ALL
-  cap_add:
-    - SYS_ADMIN
-  security_opt:
-    - apparmor=unconfined
-    - seccomp=unconfined
+# One deployment = one company = one compose project.
+#
+#   cp .env.example .env    # fill in Twilio, LLM and (optionally) Billing
+#   docker compose up -d --build
+#
+# The agent listens on 127.0.0.1:${VIOLA_PORT:-8900} on the host. Put a reverse proxy or
+# a tunnel (cloudflared / ngrok) in front of it and point Twilio at
+# https://<your domain>/twilio/webhook. Set VIOLA_BIND=0.0.0.0 only if the host port
+# itself must be reachable from other machines.
+#
+# Everything the agent keeps (config.json, workspace, media, SQLite, ContentSid map)
+# is in ${VIOLA_DATA_PATH:-./data}, mounted at /data. Back that folder up.
 
 services:
-  viola-gateway:
-    container_name: viola-gateway
-    <<: *common-config
-    command: ["gateway"]
+  viola:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: viola-agent:local
+    command: ["serve", "--host", "0.0.0.0", "--port", "8900"]
     restart: unless-stopped
-    ports:
-      - 18790:18790
-    deploy:
-      resources:
-        limits:
-          cpus: "1"
-          memory: 1G
-        reservations:
-          cpus: "0.25"
-          memory: 256M
-
-  viola-api:
-    container_name: viola-api
-    <<: *common-config
-    command:
-      ["serve", "--host", "0.0.0.0", "-w", "/home/viola/.viola/api-workspace", "--verbose"]
-    restart: unless-stopped
-    ports:
-      - 127.0.0.1:8900:8900
+    env_file:
+      - ${VIOLA_ENV_FILE:-.env}
     environment:
-      # Route durable writes through MCP tools instead of exec / workspace files.
-      TOOL_PERSISTENCE_VIA_MCP_ONLY: "true"
+      # These values belong to the container layout and override .env.
+      VIOLA_DATA_DIR: /data
+      VIOLA_API_BACKGROUND_TASKS: "true"
+      APP_ENV: ${APP_ENV:-production}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+    ports:
+      - ${VIOLA_BIND:-127.0.0.1}:${VIOLA_PORT:-8900}:8900
+    volumes:
+      - ${VIOLA_DATA_PATH:-./data}:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8900/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     deploy:
       resources:
         limits:
@@ -49,10 +53,18 @@ services:
           cpus: "0.25"
           memory: 256M
 
-  viola-cli:
-    <<: *common-config
-    profiles:
-      - cli
-    command: ["status"]
-    stdin_open: true
-    tty: true
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    restart: unless-stopped
+    volumes:
+      - ./infra/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  redis-data:

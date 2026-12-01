@@ -12,3 +12,8 @@ build/
 .assets
 node_modules/
 workspace/
+data/
+.env.*
+!.env.example
+venv/
+.venv/

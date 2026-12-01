@@ -4,9 +4,16 @@ A self-hosted WhatsApp AI agent. A company deploys one copy, fills in its own Tw
 LLM (OpenRouter or UniAPI) and optional billing credentials, and gets an assistant its
 customers and staff can message on WhatsApp.
 
+**→ Setup guide: [docs/getting-started.md](docs/getting-started.md)** covers what goes in
+`.env`, starting it with Docker Compose, connecting Twilio, and customising the agent.
+
+```bash
+cp .env.example .env        # fill in Twilio + LLM (see the guide)
+docker compose up -d --build
+```
+
 > **Status:** being generalised from an internal project. See [PLAN.md](PLAN.md) for the
-> roadmap. A full setup guide (Docker Compose, `.env`, Twilio templates) arrives in
-> phase 6; until then the notes below describe the current layout.
+> roadmap.
 
 ## Layout
 

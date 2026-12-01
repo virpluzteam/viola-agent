@@ -68,7 +68,7 @@ Portal 后端（server key）────────▶ │ /v1/chat/completion
 | `.env` | Twilio、LLM、Billing 的 key；`REDIS_URL`；`VIOLA_DATA_DIR`；`VIOLA_API_SERVER_KEY`；`PUBLIC_BASE_URL`；功能开关；`APP_ENV` |
 | `$VIOLA_DATA_DIR/config.json` | system prompt 和人设（SOUL）、默认回复语言、语音转写语言、MCP servers、每个 profile 的工具列表、模型参数、Dream / Heartbeat 的间隔等细节。workspace 默认是 `$VIOLA_DATA_DIR/workspace` |
 
-`viola onboard` 负责生成这两个文件（见阶段 6）。
+部署方按 [docs/getting-started.md](docs/getting-started.md) 手动填写 `.env`；`config.json` 可选，需要时手写（见阶段 6）。
 
 ## `.env` 目标格式
 
@@ -266,7 +266,7 @@ VIOLA_HEARTBEAT_ENABLED=false
 
 ### 阶段 6：上手体验
 
-- [ ] **改造**现有的 `viola onboard`（`viola/cli/onboard.py`，现在会生成完整的 config schema）：改成交互式生成 `.env` 和一份精简的 `config.json`（包括回复语言和转写语言）；不再要求填写和 `.env` 重复的字段
+- [x] ~~改造 `viola onboard` 为交互式向导~~ → **改为写文档**（2026-12-01 决定：不做交互式向导）：[docs/getting-started.md](docs/getting-started.md) 逐项说明 `.env` 每个变量（必填/可选、去哪里拿、Docker 下哪些不用填）、启动、暴露公网、接 Twilio、模板、可选的 `config.json`（转写语言、profile 工具、MCP）和 workspace 人设文件、备份、排错；README 顶部链接过去。`config.json` 不是必需的，部署方只在需要时手写。现有的 `viola onboard` 保持不变（gateway / 其他渠道用）
 - [ ] `viola doctor`：逐项检查并报告结果，"凭据能用"和"功能能用"分开报告：
   - Twilio：凭据有效 / 号码属于这个账号 / 每个模板的审核状态
   - LLM：发一次请求成功
@@ -274,7 +274,13 @@ VIOLA_HEARTBEAT_ENABLED=false
   - Redis：能连上
   - 公网地址：`PUBLIC_BASE_URL` 能从外部访问（可选）
   - 高权限工具：列出开启了哪些
-- [ ] `docker-compose.yml`：`viola`（agent，启动命令 `viola serve`，监听 `0.0.0.0`，`api.background_tasks=true`）和 `redis`；挂载 `/data` volume；healthcheck 用 `/health`
+- [x] `docker-compose.yml`：`viola`（agent，启动命令 `viola serve`，监听 `0.0.0.0`，`api.background_tasks=true`）和 `redis`；挂载 `/data` volume；healthcheck 用 `/health`
+  - 只剩 `viola` 和 `redis` 两个服务；删除 gateway / cli 服务、`SYS_ADMIN`、`seccomp=unconfined` 和 `TOOL_PERSISTENCE_VIA_MCP_ONLY`；改为 `cap_drop: ALL` + `no-new-privileges`（bwrap 沙箱默认不开，不需要特权）
+  - `/data` 是 bind mount `${VIOLA_DATA_PATH:-./data}`（仓库里放 `data/.gitkeep`，方便部署方直接编辑 `config.json` 和备份）；Redis 数据用命名 volume，挂载 `infra/redis/redis.conf`（AOF、`noeviction`），不对外开端口
+  - 容器内固定 `VIOLA_DATA_DIR=/data`、`VIOLA_API_BACKGROUND_TASKS=true`；`APP_ENV` 默认 `production`，`REDIS_URL` 默认 `redis://redis:6379/0`，`.env` 里写了就用 `.env` 的值
+  - 宿主机端口默认只绑 `127.0.0.1:8900`（前面接反向代理或 tunnel），`VIOLA_BIND` / `VIOLA_PORT` 可改；`VIOLA_ENV_FILE` 可以指定别的 env 文件
+  - Dockerfile：`CMD serve --host 0.0.0.0 --port 8900`，`EXPOSE 8900`，`VOLUME /data`，内置 `HEALTHCHECK`；entrypoint 检查 `$VIOLA_DATA_DIR` 是否可写
+  - 冒烟测试：用假凭据 `docker compose up --build`，两个服务都是 healthy；`/health` 200，`/v1/models` 无 key 401 / 有 key 200，未签名的 webhook 403，容器内 Redis ping 成功，进程以 UID 1000、无 capability 运行
 - [x] `.env.example`：只保留上面的目标格式（阶段 2 已提前完成）
 - [ ] README：快速开始、Twilio webhook 配置（`https://<域名>/twilio/webhook`）、如何把 webhook 暴露到公网（cloudflared / ngrok / 反向代理）、模板同步、功能开关、备份 `/data`
 - [ ] 从代码自动生成 OpenAPI 文档（`/v1/chat/completions`、`/v1/notify`），作为对外的接口契约

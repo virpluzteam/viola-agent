@@ -6,6 +6,8 @@
 .env
 .web
 .orion
+/data/*
+!/data/.gitkeep
 
 # Claude / AI assistant artifacts
 docs/superpowers/

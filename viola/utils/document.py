@@ -1,6 +1,7 @@
 """Document text extraction utilities for viola."""
 
 import mimetypes
+import threading
 from pathlib import Path
 
 from loguru import logger
@@ -309,12 +310,57 @@ def _is_text_extension(ext: str) -> bool:
 
 _MAX_EXTRACT_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
 
+# Longest side of a rendered PDF page. A4 and A3 at 150 DPI fit; a PDF that declares a
+# huge page is scaled down instead of exhausting memory.
+_MAX_PAGE_IMAGE_SIDE = 2600
+
+# PDFium is not thread-safe, and pdf_to_images runs in worker threads.
+_PDFIUM_LOCK = threading.Lock()
+
+
+def pdf_to_images(
+    path: str | Path,
+    max_pages: int,
+    dpi: int = 150,
+    *,
+    max_file_size: int = _MAX_EXTRACT_FILE_SIZE,
+) -> list[str]:
+    """Render the first *max_pages* pages of a PDF as JPEG files next to it.
+
+    Returns the image paths in page order. A file that cannot be rendered is logged and
+    yields the pages rendered so far (usually none), so the message is still delivered.
+    """
+    path = Path(path)
+    images: list[str] = []
+    if max_pages <= 0:
+        return images
+    try:
+        if path.stat().st_size > max_file_size:
+            logger.warning("Skipping oversized PDF for page images: {}", path.name)
+            return images
+
+        import pypdfium2 as pdfium
+
+        with _PDFIUM_LOCK, pdfium.PdfDocument(path) as doc:
+            doc.init_forms()  # also draw form fields, e.g. a signature field
+            for index in range(min(len(doc), max_pages)):
+                page = doc[index]
+                scale = min(dpi / 72, _MAX_PAGE_IMAGE_SIDE / max(page.get_size()))
+                image = page.render(scale=scale).to_pil().convert("RGB")
+                target = path.with_name(f"{path.stem}_page{index + 1}.jpg")
+                image.save(target, quality=90)
+                images.append(str(target))
+    except Exception as e:
+        logger.warning("Could not render PDF pages of {}: {}", path.name, e)
+    return images
+
 
 def extract_documents(
     text: str,
     media_paths: list[str],
     *,
     max_file_size: int = _MAX_EXTRACT_FILE_SIZE,
+    include_local_path: bool = False,
 ) -> tuple[str, list[str]]:
     """Separate images from documents in *media_paths*.
 
@@ -325,6 +371,9 @@ def extract_documents(
 
     Files larger than *max_file_size* bytes are skipped with a warning
     to avoid unbounded memory / CPU usage.
+
+    With *include_local_path*, each ``[File: ...]`` block also says where the
+    file is, so the model can pass the path to a tool.
     """
     image_paths: list[str] = []
     doc_texts: list[str] = []
@@ -356,10 +405,10 @@ def extract_documents(
             )
         else:
             extracted = extract_text(p)
-            if extracted and not extracted.startswith("[error:"):
-                doc_texts.append(f"[File: {p.name}]\n{extracted}")
-            elif extracted and extracted.startswith("[error:"):
-                doc_texts.append(f"[File: {p.name}]\n{extracted}")
+            # An empty text file extracts to "" and is reported as an attachment below.
+            if extracted:
+                path_line = f"Local path: {path_str}\n" if include_local_path else ""
+                doc_texts.append(f"[File: {p.name}]\n{path_line}{extracted}")
             else:
                 doc_texts.append(
                     f"[Attachment: {p.name}]\n"

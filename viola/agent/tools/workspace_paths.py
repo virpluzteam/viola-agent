@@ -13,7 +13,7 @@ from typing import Any
 
 from viola.agent.tools.base import Tool
 from viola.agent.tools.file_state import FileStates, current_file_states
-from viola.config.paths import get_media_dir
+from viola.config.paths import get_media_dir, get_shared_skills_dir
 
 _FS_WORKSPACE_BOUNDARY_NOTE = (
     " (this is a hard policy boundary, not a transient failure; "
@@ -85,7 +85,7 @@ class _FsTool(Tool):
             or ctx.config.exec.sandbox
         )
         allowed_dir = Path(ctx.workspace) if restrict else None
-        extra_read = [BUILTIN_SKILLS_DIR] if allowed_dir else None
+        extra_read = [get_shared_skills_dir(), BUILTIN_SKILLS_DIR] if allowed_dir else None
         return cls(
             workspace=Path(ctx.workspace),
             allowed_dir=allowed_dir,

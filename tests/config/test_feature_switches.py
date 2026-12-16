@@ -210,3 +210,21 @@ def test_serve_summary_lists_every_switch() -> None:
     rows = dict(_serve_switch_lines(config))
     assert rows["Bg tasks"].startswith("on")
     assert rows["Dream"].startswith("on (every")
+
+
+def test_serve_summary_lists_shared_skills(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from viola.cli.commands import _serve_skills_line
+
+    monkeypatch.setenv("VIOLA_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr("viola.config.loader._current_config_path", None)
+    config = Config.model_validate({
+        "agents": {"defaults": {"model": "test/model", "workspace": str(tmp_path / "ws")}},
+        "channels": {"transcriptionProvider": "openrouter"},
+    })
+    assert _serve_skills_line(config) == ("Skills", "shared: none")
+
+    (tmp_path / "skills" / "dn-al").mkdir(parents=True)
+    (tmp_path / "skills" / "dn-al" / "SKILL.md").write_text("Check the chops.")
+    assert _serve_skills_line(config) == ("Skills", "shared: dn-al")

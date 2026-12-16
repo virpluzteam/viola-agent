@@ -48,6 +48,14 @@ def get_media_dir(channel: str | None = None) -> Path:
     return ensure_dir(base / channel) if channel else base
 
 
+def get_shared_skills_dir() -> Path:
+    """Return the folder of skills shared by every workspace: ``<data dir>/skills``.
+
+    Never created here: it is optional and may be a read-only mount.
+    """
+    return get_config_path().parent / "skills"
+
+
 def get_cron_dir() -> Path:
     """Return the cron storage directory."""
     return get_runtime_subdir("cron")

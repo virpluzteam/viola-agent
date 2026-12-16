@@ -34,7 +34,7 @@ docker compose exec viola viola doctor     # checks every credential and service
 ```
 
 `docker compose up -d` pulls `ghcr.io/virpluzteam/viola-agent` (amd64 and arm64) and starts
-it with Redis. Pin a release with `VIOLA_IMAGE=ghcr.io/virpluzteam/viola-agent:0.2.2` in
+it with Redis. Pin a release with `VIOLA_IMAGE=ghcr.io/virpluzteam/viola-agent:0.2.3` in
 `.env`. The agent listens on `127.0.0.1:8900`; the next two steps make it reachable from
 Twilio.
 
@@ -149,6 +149,7 @@ client generator, or print the version you're running with `viola openapi`.
 | `.env` | Secrets, deployment values and switches: Twilio, LLM, billing, Redis, server key. See [`.env.example`](.env.example). |
 | `config.json` in the data folder (optional) | Behaviour: tools for each channel profile (`whatsapp`, `portal`), MCP servers, transcription language. Tools are **off** until listed. |
 | `workspace/` in the data folder | Persona and instructions (`SOUL.md` and friends), chat history and memory |
+| `skills/` in the data folder (optional) | Skills shared by every user, one `<name>/SKILL.md` each |
 
 When `.env` and `config.json` disagree, the environment wins.
 
@@ -163,6 +164,53 @@ Off by default. Each one makes background LLM calls, and those calls are billed.
 
 The startup summary shows the state of each switch; `viola doctor` also lists the tools
 each profile can use.
+
+### Shared skills
+
+A skill is a Markdown file of know-how for one task. Put skills that every user should get
+in `$VIOLA_DATA_DIR/skills` (`/data/skills` in Docker), for example as a read-only mount:
+
+```yaml
+volumes:
+  - ./data:/data
+  - ./skills:/data/skills:ro
+```
+
+Each skill is `<name>/SKILL.md` and needs `always: true`:
+
+```markdown
+---
+name: delivery-notes
+description: Check delivery notes for signatures and company chops
+metadata:
+  viola:
+    always: true
+---
+
+When the user sends a delivery note, ...
+```
+
+Skills with `always: true` are part of every prompt, so keep them short. Without it the
+agent sees only the name and description, because it has no tool to open the file. A skill
+in a user's own workspace replaces a shared one of the same name, and a shared one replaces
+a built-in one. `viola doctor` and the startup summary list the shared skills found.
+
+### Documents and PDFs
+
+The agent always gets the text extracted from documents. Two settings in `config.json`, both
+off by default, give it more:
+
+```json
+{ "channels": { "documentLocalPath": true, "pdfPageImages": 3 } }
+```
+
+| Setting | What it does |
+|---|---|
+| `documentLocalPath` | Adds the document's path on the server, so the agent can pass it to a tool that uploads the file. The agent may repeat the path to users. |
+| `pdfPageImages` | Sends images of the first pages of each PDF (0 to 10), for scans, signatures and stamps. Images cost tokens, and the model must accept images. |
+
+Page images are saved next to the PDF in the `media` folder and are not deleted
+automatically. As with photos, their paths stay in the chat history the model sees.
 
 ## Data and backups
 

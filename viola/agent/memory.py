@@ -834,11 +834,12 @@ class Dream:
         from viola.agent.skills import BUILTIN_SKILLS_DIR
         from viola.agent.tools.dream_workspace_tools import ReadFileTool
         from viola.agent.tools.file_state import FileStates
+        from viola.config.paths import get_shared_skills_dir
 
         tools = ToolRegistry()
         workspace = self.store.workspace
-        # Allow reading builtin skills for reference during skill creation
-        extra_read = [BUILTIN_SKILLS_DIR] if BUILTIN_SKILLS_DIR.exists() else None
+        # Allow reading shared and builtin skills for reference during skill creation
+        extra_read = [get_shared_skills_dir(), BUILTIN_SKILLS_DIR]
         # Dream gets its own FileStates so its caches stay isolated from the
         # main loop's sessions (issue #3571).
         file_states = FileStates()
@@ -856,26 +857,15 @@ class Dream:
         """List existing skills as 'name — description' for dedup context."""
         import re as _re
 
-        from viola.agent.skills import BUILTIN_SKILLS_DIR
+        from viola.agent.skills import SkillsLoader
 
         desc_re = _re.compile(r"^description:\s*(.+)$", _re.MULTILINE | _re.IGNORECASE)
         entries: dict[str, str] = {}
-        for base in (self.store.workspace / "skills", BUILTIN_SKILLS_DIR):
-            if not base.exists():
-                continue
-            for d in base.iterdir():
-                if not d.is_dir():
-                    continue
-                skill_md = d / "SKILL.md"
-                if not skill_md.exists():
-                    continue
-                # Prefer workspace skills over builtin (same name)
-                if d.name in entries and base == BUILTIN_SKILLS_DIR:
-                    continue
-                content = skill_md.read_text(encoding="utf-8")[:500]
-                m = desc_re.search(content)
-                desc = m.group(1).strip() if m else "(no description)"
-                entries[d.name] = desc
+        for skill in SkillsLoader(self.store.workspace).list_skills(filter_unavailable=False):
+            content = Path(skill["path"]).read_text(encoding="utf-8")[:500]
+            m = desc_re.search(content)
+            desc = m.group(1).strip() if m else "(no description)"
+            entries[skill["name"]] = desc
         return [f"{name} — {desc}" for name, desc in sorted(entries.items())]
 
     # -- main entry ----------------------------------------------------------

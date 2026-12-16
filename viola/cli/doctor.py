@@ -195,6 +195,41 @@ class Doctor:
             self._add("Config", "MCP servers", OK,
                       f"{', '.join(servers)} (configured; connected on start)")
 
+        self._check_shared_skills(config)
+
+    def _check_shared_skills(self, config: Any) -> None:
+        from viola.agent.skills import SkillsLoader
+
+        defaults = config.agents.defaults
+        loader = SkillsLoader(
+            config.workspace_path, disabled_skills=set(defaults.disabled_skills or [])
+        )
+        folder = loader.shared_skills
+        if not folder.exists():
+            self._add("Config", "shared skills", OK, f"none ({folder} not present)")
+            return
+        try:
+            names = sorted(
+                s["name"] for s in loader.list_skills(filter_unavailable=False)
+                if s["source"] == "shared"
+            )
+            always = set(loader.get_always_skills())
+        except (OSError, UnicodeDecodeError) as exc:
+            self._add("Config", "shared skills", FAIL, f"cannot read {folder}: {_short(str(exc))}")
+            return
+        if not names:
+            self._add("Config", "shared skills", WARN,
+                      f"no skill in use from {folder} (expected <name>/SKILL.md)")
+            return
+        inactive = [name for name in names if name not in always]
+        detail = f"{', '.join(names)} (from {folder})"
+        if inactive:
+            self._add("Config", "shared skills", WARN,
+                      f"{detail}; not given to the agent in full: {', '.join(inactive)} "
+                      "(needs `always: true` and its requirements met)")
+        else:
+            self._add("Config", "shared skills", OK, detail)
+
     # -- Twilio --------------------------------------------------------------
 
     def check_twilio(self) -> None:

@@ -117,7 +117,7 @@ agent does. Add them to `.env` if needed.
 | `VIOLA_PORT` | `8900` | Host port the agent is published on |
 | `VIOLA_BIND` | `127.0.0.1` | Host address the agent is published on. Keep `127.0.0.1` when a reverse proxy or tunnel runs on the same machine. |
 | `VIOLA_DATA_PATH` | `./data` | Host folder mounted at `/data` |
-| `VIOLA_IMAGE` | `ghcr.io/virpluzteam/viola-agent:latest` | Agent image. Pin a release (e.g. `ghcr.io/virpluzteam/viola-agent:0.2.2`) so updates happen only when you change it. |
+| `VIOLA_IMAGE` | `ghcr.io/virpluzteam/viola-agent:latest` | Agent image. Pin a release (e.g. `ghcr.io/virpluzteam/viola-agent:0.2.3`) so updates happen only when you change it. |
 | `COMPOSE_PROFILES` / `VIOLA_DOMAIN` | empty | Set `COMPOSE_PROFILES=caddy` and your domain to start the bundled HTTPS front (see [Expose it over HTTPS](#expose-it-over-https)). `VIOLA_PUBLIC_API=true` also publishes `/v1/*` through it. |
 
 ### A minimal production `.env`
@@ -183,7 +183,7 @@ whether the **credentials** are accepted and whether the **feature** works with 
 | Section | What it checks |
 |---|---|
 | Settings | Required `.env` values, the data folder is writable, `PUBLIC_BASE_URL` has the right form |
-| Config | `config.json` loads; the tools each channel may use, flagging high-risk ones; MCP servers |
+| Config | `config.json` loads; the tools each channel may use, flagging high-risk ones; MCP servers; shared skills |
 | Twilio | Credentials accepted and account active; the WhatsApp number belongs to the account; the Messaging Service exists; how many templates are approved |
 | LLM | One tiny request to `LLM_MODEL_DEFAULT`: is the key accepted, does the model answer; whether a transcription model is set |
 | Billing | The service is reachable; whether any usage records were rejected or are still waiting |
@@ -293,6 +293,9 @@ On first start the agent creates `./data/workspace/` with these files:
 The agent reads these files on every message, so edits take effect on the next message
 without a restart. Write them in plain Markdown.
 
+To give every user the same know-how for a task, add skills in `./data/skills/`; see
+[Shared skills](../README.md#shared-skills).
+
 ### `config.json`
 
 The agent runs fine without `./data/config.json`. Create the file only for the settings
@@ -322,6 +325,9 @@ below. Values in `.env` always win over `config.json`. Restart after editing:
 - **`channels.transcriptionLanguage`**: the main language of voice notes, as an ISO
   639 code (`en`, `zh`, `yue`, ...). The default is `yue` (Cantonese), which also
   transcribes Mandarin and English as spoken.
+- **`channels.documentLocalPath`**, **`channels.pdfPageImages`**: give the agent the path
+  of a document and images of PDF pages. Both are off by default; see
+  [Documents and PDFs](../README.md#documents-and-pdfs).
 - **`profiles`**: which tools the agent may use, per channel. `whatsapp` covers WhatsApp
   users; `portal` covers calls from your backend. **Both start with no tools**, so the
   agent only chats. List each tool by name, with a wildcard (`web_*`), or as

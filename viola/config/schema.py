@@ -45,6 +45,10 @@ class ChannelsConfig(Base):
     transcription_provider: str    # Voice: from .env, MODEL_PROVIDER_DEFAULT
     transcription_model: str | None = None  # UniAPI STT: from .env, LLM_MODEL_TRANSCRIPTION
     transcription_language: str | None = Field(default="yue", pattern=r"^[a-z]{2,3}$")  # yue is not sent as a language lock; STT is prompted to transcribe Mandarin, Cantonese, or English verbatim
+    # Both off by default: the first shows server paths to the model, which may repeat
+    # them to users; the second sends images, which cost tokens and need a vision model.
+    document_local_path: bool = False  # add "Local path:" to documents whose text was extracted
+    pdf_page_images: int = Field(default=0, ge=0, le=10)  # pages to render per PDF (0 = none)
 
 
 class DreamConfig(Base):

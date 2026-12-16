@@ -8,6 +8,8 @@ from pathlib import Path
 
 import yaml
 
+from viola.config.paths import get_shared_skills_dir
+
 # Default builtin skills directory (relative to this file)
 BUILTIN_SKILLS_DIR = Path(__file__).parent.parent / "skills"
 
@@ -24,12 +26,28 @@ class SkillsLoader:
 
     Skills are markdown files (SKILL.md) that teach the agent how to use
     specific tools or perform certain tasks.
+
+    A skill in the workspace replaces a shared one of the same name, and a shared
+    one replaces a built-in one.
     """
 
-    def __init__(self, workspace: Path, builtin_skills_dir: Path | None = None, disabled_skills: set[str] | None = None):
+    def __init__(
+        self,
+        workspace: Path,
+        builtin_skills_dir: Path | None = None,
+        disabled_skills: set[str] | None = None,
+        shared_skills_dir: Path | None = None,
+    ):
         self.workspace = workspace
         self.workspace_skills = workspace / "skills"
+        self.shared_skills = shared_skills_dir or get_shared_skills_dir()
         self.builtin_skills = builtin_skills_dir or BUILTIN_SKILLS_DIR
+        # (folder, source) in order of precedence, used by every lookup.
+        self.roots: list[tuple[Path, str]] = [
+            (self.workspace_skills, "workspace"),
+            (self.shared_skills, "shared"),
+            (self.builtin_skills, "builtin"),
+        ]
         self.disabled_skills = disabled_skills or set()
 
     def _skill_entries_from_dir(self, base: Path, source: str, *, skip_names: set[str] | None = None) -> list[dict[str, str]]:
@@ -58,12 +76,10 @@ class SkillsLoader:
         Returns:
             List of skill info dicts with 'name', 'path', 'source'.
         """
-        skills = self._skill_entries_from_dir(self.workspace_skills, "workspace")
-        workspace_names = {entry["name"] for entry in skills}
-        if self.builtin_skills and self.builtin_skills.exists():
-            skills.extend(
-                self._skill_entries_from_dir(self.builtin_skills, "builtin", skip_names=workspace_names)
-            )
+        skills: list[dict[str, str]] = []
+        for base, source in self.roots:
+            seen = {entry["name"] for entry in skills}
+            skills.extend(self._skill_entries_from_dir(base, source, skip_names=seen))
 
         if self.disabled_skills:
             skills = [s for s in skills if s["name"] not in self.disabled_skills]
@@ -82,10 +98,7 @@ class SkillsLoader:
         Returns:
             Skill content or None if not found.
         """
-        roots = [self.workspace_skills]
-        if self.builtin_skills:
-            roots.append(self.builtin_skills)
-        for root in roots:
+        for root, _source in self.roots:
             path = root / name / "SKILL.md"
             if path.exists():
                 return path.read_text(encoding="utf-8")

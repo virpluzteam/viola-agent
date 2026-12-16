@@ -41,7 +41,7 @@ from viola.providers.base import LLMProvider
 from viola.providers.factory import ProviderSnapshot
 from viola.session.manager import Session, SessionManager
 from viola.utils.artifacts import generated_attachment_paths_from_messages
-from viola.utils.document import extract_documents, is_audio_media
+from viola.utils.document import extract_documents, is_audio_media, pdf_to_images
 from viola.utils.helpers import (
     ensure_dir,
     image_placeholder_text,
@@ -1645,9 +1645,22 @@ class AgentLoop:
         media: list[str],
         stt_usage: dict[str, dict[str, int]] | None = None,
     ) -> tuple[str, list[str]]:
-        """Transcribe audio, then extract document text and retain only image paths."""
+        """Transcribe audio, then extract document text and retain only image paths.
+
+        ``channels.pdfPageImages`` adds images of the first pages of each PDF.
+        """
         content, media = await self._inline_audio_transcriptions(content, media, stt_usage)
-        return extract_documents(content, media)
+        channels = self.channels_config
+        content, images = extract_documents(
+            content, media, include_local_path=bool(channels and channels.document_local_path),
+        )
+        if channels and channels.pdf_page_images:
+            for path in media:
+                if Path(path).suffix.lower() == ".pdf":
+                    images += await asyncio.to_thread(
+                        pdf_to_images, path, channels.pdf_page_images
+                    )
+        return content, images
 
     async def _state_restore(self, ctx: TurnContext) -> TurnState:
         """Restore checkpoint / pending user turn; extract documents."""

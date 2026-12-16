@@ -774,6 +774,24 @@ def _serve_profile_lines(policies: dict) -> list[tuple[str, str]]:
     return rows
 
 
+def _serve_skills_line(config: Config) -> tuple[str, str]:
+    """Startup summary row with the skills found in the shared folder."""
+    from viola.agent.skills import SkillsLoader
+
+    loader = SkillsLoader(
+        config.workspace_path,
+        disabled_skills=set(config.agents.defaults.disabled_skills or []),
+    )
+    try:
+        names = sorted(
+            s["name"] for s in loader.list_skills(filter_unavailable=False)
+            if s["source"] == "shared"
+        )
+    except (OSError, UnicodeDecodeError) as exc:
+        return "Skills", f"[red]cannot read {loader.shared_skills}: {exc}[/red]"
+    return "Skills", f"shared: {', '.join(names)}" if names else "shared: none"
+
+
 @app.command()
 def serve(
     port: int | None = typer.Option(None, "--port", "-p", help="API server port"),
@@ -875,6 +893,8 @@ def serve(
         console.print(f"  [cyan]{label:<9}[/cyan]: {state}")
     for label, state in _serve_profile_lines(agent_loop.tool_policies):
         console.print(f"  [cyan]{label:<9}[/cyan]: {state}")
+    label, state = _serve_skills_line(runtime_config)
+    console.print(f"  [cyan]{label:<9}[/cyan]: {state}")
     from viola.agent.profiles import high_risk_warnings
 
     for warning in high_risk_warnings(agent_loop.tool_policies):

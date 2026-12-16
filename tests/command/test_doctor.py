@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
@@ -47,6 +48,8 @@ def _settings(**overrides: Any) -> Settings:
 
 def _config(profiles: dict[str, Any] | None = None, mcp: dict[str, Any] | None = None) -> Any:
     return SimpleNamespace(
+        workspace_path=Path(os.environ["VIOLA_DATA_DIR"]) / "workspace",
+        agents=SimpleNamespace(defaults=SimpleNamespace(disabled_skills=[])),
         profiles=ProfilesConfig.model_validate(profiles or {}),
         tools=SimpleNamespace(
             mcp_servers={k: MCPServerConfig.model_validate(v) for k, v in (mcp or {}).items()}
@@ -379,6 +382,28 @@ def test_high_risk_tools_listed() -> None:
     assert wa.status == WARN and "high-risk: exec" in wa.detail
     assert _find(results, "Config", "portal tools").status == WARN
     assert "crm" in _find(results, "Config", "MCP servers").detail
+
+
+def _shared_skill(data_dir: Path, name: str, *, always: bool) -> None:
+    path = data_dir / "skills" / name / "SKILL.md"
+    path.parent.mkdir(parents=True)
+    path.write_text(f"---\nname: {name}\nalways: {str(always).lower()}\n---\nBody")
+
+
+def test_shared_skills_listed(_data_dir: Path) -> None:
+    check = _find(_run(FakeServices()), "Config", "shared skills")
+    assert check.status == OK and "not present" in check.detail
+
+    (_data_dir / "skills").mkdir()
+    assert _find(_run(FakeServices()), "Config", "shared skills").status == WARN  # wrong mount
+
+    _shared_skill(_data_dir, "dn-al", always=True)
+    check = _find(_run(FakeServices()), "Config", "shared skills")
+    assert check.status == OK and "dn-al" in check.detail
+
+    _shared_skill(_data_dir, "on-demand", always=False)
+    check = _find(_run(FakeServices()), "Config", "shared skills")
+    assert check.status == WARN and "in full: on-demand" in check.detail
 
 
 def test_broken_config_fails() -> None:

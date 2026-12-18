@@ -293,6 +293,23 @@ def _lazy_default(module_path: str, class_name: str) -> Any:
     return getattr(module, class_name)()
 
 
+class BackendAuthConfig(Base):
+    """Call a project's backend as the signed-in user (``viola.agent.backend_auth``).
+
+    Off while ``servers`` is empty.
+    """
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+    servers: list[str] = Field(default_factory=list)  # names from tools.mcpServers to protect
+    token_param: str = Field(default="bearer_token", min_length=1)  # tool parameter that takes the token
+    token_url: str = ""  # POST {"mobile_digits"} -> {"access_token"}; empty = no refresh on 401
+    secret_header: str = "X-Backend-Secret"
+    secret: str = Field(default="", repr=False)  # sent to token_url in secret_header
+    confirm_writes: bool = True  # hold confirm_code and undo requests until the user answers
+    write_tools: list[str] = Field(default_factory=list)  # more write tools (globs), beyond *_create, *_delete, ...
+
+
 class ToolsConfig(Base):
     """Tools configuration.
 
@@ -327,7 +344,16 @@ class ToolsConfig(Base):
         ),
     )
     mcp_servers: dict[str, MCPServerConfig] = Field(default_factory=dict)
+    backend_auth: BackendAuthConfig = Field(default_factory=BackendAuthConfig)
     ssrf_whitelist: list[str] = Field(default_factory=list)  # CIDR ranges to exempt from SSRF blocking (e.g. ["100.64.0.0/10"] for Tailscale)
+
+    @model_validator(mode="after")
+    def _validate_backend_auth(self) -> "ToolsConfig":
+        # A misspelled name would leave that server unprotected without any sign of it.
+        unknown = sorted(set(self.backend_auth.servers) - set(self.mcp_servers))
+        if unknown:
+            raise ValueError(f"tools.backendAuth.servers not in tools.mcpServers: {', '.join(unknown)}")
+        return self
 
 
 class ProfileConfig(Base):

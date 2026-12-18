@@ -416,6 +416,25 @@ def _chat_completions() -> dict[str, Any]:
                 "rate-limit its users first). One turn runs per session at a time."
             ),
             "security": [{"serverKey": []}],
+            "parameters": [
+                {
+                    "name": server.BACKEND_TOKEN_HEADER,
+                    "in": "header",
+                    "required": False,
+                    "schema": {"type": "string"},
+                    "description": "The user's token for the project's backend, given to the "
+                    "tools in `tools.backendAuth`. The model never sees it. Ignored when that "
+                    "setting is off.",
+                },
+                {
+                    "name": server.BACKEND_MOBILE_HEADER,
+                    "in": "header",
+                    "required": False,
+                    "schema": {"type": "string", "pattern": r"^\+?[0-9]{6,15}$"},
+                    "description": "The user's verified phone number, used to get a new token "
+                    "from `tokenUrl` when the backend refuses the current one.",
+                },
+            ],
             "requestBody": {
                 "required": True,
                 "content": {

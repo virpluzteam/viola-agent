@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from viola.cli.doctor import FAIL, OK, SKIP, WARN, Check, Doctor, has_failures
-from viola.config.schema import MCPServerConfig, ProfilesConfig
+from viola.config.schema import BackendAuthConfig, MCPServerConfig, ProfilesConfig
 from viola.notify.catalog import load_catalogue, map_key
 from viola.settings import Settings
 
@@ -46,13 +46,18 @@ def _settings(**overrides: Any) -> Settings:
     return Settings.model_construct(**values)
 
 
-def _config(profiles: dict[str, Any] | None = None, mcp: dict[str, Any] | None = None) -> Any:
+def _config(
+    profiles: dict[str, Any] | None = None,
+    mcp: dict[str, Any] | None = None,
+    backend_auth: dict[str, Any] | None = None,
+) -> Any:
     return SimpleNamespace(
         workspace_path=Path(os.environ["VIOLA_DATA_DIR"]) / "workspace",
         agents=SimpleNamespace(defaults=SimpleNamespace(disabled_skills=[])),
         profiles=ProfilesConfig.model_validate(profiles or {}),
         tools=SimpleNamespace(
-            mcp_servers={k: MCPServerConfig.model_validate(v) for k, v in (mcp or {}).items()}
+            mcp_servers={k: MCPServerConfig.model_validate(v) for k, v in (mcp or {}).items()},
+            backend_auth=BackendAuthConfig.model_validate(backend_auth or {}),
         ),
     )
 
@@ -404,6 +409,18 @@ def test_shared_skills_listed(_data_dir: Path) -> None:
     _shared_skill(_data_dir, "on-demand", always=False)
     check = _find(_run(FakeServices()), "Config", "shared skills")
     assert check.status == WARN and "in full: on-demand" in check.detail
+
+
+def test_backend_sign_in_listed() -> None:
+    for auth, status in (({"tokenUrl": "http://backend/token"}, OK), ({}, WARN)):
+        config = _config(backend_auth={"servers": ["bookings"], "secret": "s3cret", **auth})
+        with httpx.Client(transport=httpx.MockTransport(FakeServices())) as http:
+            results = Doctor(
+                _settings(), http, load_config=lambda c=config: c, ping_redis=lambda _u: None
+            ).run()
+        check = _find(results, "Config", "backend sign-in")
+        assert check.status == status and "bookings" in check.detail
+        assert "s3cret" not in str(results)
 
 
 def test_broken_config_fails() -> None:

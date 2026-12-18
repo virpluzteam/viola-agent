@@ -63,6 +63,9 @@ __all__ = (
 
 DEFAULT_PORTAL_SESSION_ID = "default"
 MAX_ID_LENGTH = 128
+# The user's sign-in to the project's backend (config.json: tools.backendAuth).
+BACKEND_TOKEN_HEADER = "X-Backend-Token"
+BACKEND_MOBILE_HEADER = "X-Backend-Mobile"
 PORTAL_RATE_LIMIT_MAX = 30
 PORTAL_RATE_LIMIT_WINDOW_S = 60.0
 
@@ -432,6 +435,39 @@ async def _parse_multipart(
 # ---------------------------------------------------------------------------
 
 
+def _apply_backend_auth(request: web.Request, session_key: str, text: str) -> str:
+    """Take the user's backend sign-in from the request headers; returns the text to use.
+
+    Always sets the context variable: requests on one connection share a task, so an
+    earlier request's user must not stay in it.
+    """
+    from viola.agent.backend_auth import (
+        BackendAuth,
+        BackendCredentials,
+        request_credentials,
+        strip_bearer_lines,
+    )
+
+    request_credentials.set(None)
+    auth = getattr(request.app["agent_loop"], "backend_auth", None)
+    if not isinstance(auth, BackendAuth) or not auth.enabled:
+        return text
+    request_credentials.set(
+        BackendCredentials.from_headers(
+            session_key,
+            request.headers.get(BACKEND_TOKEN_HEADER),
+            request.headers.get(BACKEND_MOBILE_HEADER),
+        )
+    )
+    cleaned = strip_bearer_lines(text)
+    if cleaned != text:
+        logger.warning(
+            "Removed a [Backend-Bearer] line from the message; send the token in {}",
+            BACKEND_TOKEN_HEADER,
+        )
+    return cleaned
+
+
 async def handle_chat_completions(request: web.Request) -> web.Response:
     """POST /v1/chat/completions — supports JSON and multipart/form-data.
 
@@ -497,6 +533,10 @@ async def handle_chat_completions(request: web.Request) -> web.Response:
         return _error_json(503, "Service temporarily unavailable", err_type="server_error")
     # Scoped to this request's task; copied into the streaming _run() task below.
     billing.set_billing_context(billed, session_key)
+    try:
+        text = _apply_backend_auth(request, session_key, text)
+    except ValueError as e:
+        return _error_json(400, str(e))
 
     session_locks: dict[str, asyncio.Lock] = request.app["session_locks"]
     session_lock = session_locks.setdefault(session_key, asyncio.Lock())

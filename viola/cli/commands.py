@@ -893,6 +893,8 @@ def serve(
         console.print(f"  [cyan]{label:<9}[/cyan]: {state}")
     for label, state in _serve_profile_lines(agent_loop.tool_policies):
         console.print(f"  [cyan]{label:<9}[/cyan]: {state}")
+    if protected := runtime_config.tools.backend_auth.servers:
+        console.print(f"  [cyan]Backend[/cyan]  : signed-in user on {', '.join(protected)}")
     label, state = _serve_skills_line(runtime_config)
     console.print(f"  [cyan]{label:<9}[/cyan]: {state}")
     from viola.agent.profiles import high_risk_warnings

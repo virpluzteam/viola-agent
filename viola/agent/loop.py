@@ -18,6 +18,7 @@ from loguru import logger
 from viola.agent import context as agent_context
 from viola.agent import model_presets as preset_helpers
 from viola.agent.autocompact import AutoCompact
+from viola.agent.backend_auth import BackendAuth, BackendAuthRegistry, active_backend_turn
 from viola.agent.context import ContextBuilder, api_channel_hidden_tools
 from viola.agent.hook import AgentHook, CompositeHook
 from viola.agent.memory import Consolidator, Dream
@@ -333,6 +334,8 @@ class AgentLoop:
         self._mcp_servers = mcp_servers or {}
         # Per-profile tool policies (phase 5); applied per turn from the session key.
         self.tool_policies = build_policies(profiles_config, self._mcp_servers)
+        # Signed-in user's token and write confirmation for backend MCP servers.
+        self.backend_auth = BackendAuth(_tc.backend_auth, self._mcp_servers)
         self._mcp_stacks: dict[str, AsyncExitStack] = {}
         self._mcp_connected = False
         self._mcp_connecting = False
@@ -1010,11 +1013,17 @@ class AgentLoop:
             return items
 
         active_session_key = session.key if session else session_key
+        turn_tools = tools if tools is not None else self.tools
+        if self.backend_auth.enabled:
+            turn = active_backend_turn.get() or self.backend_auth.start_turn(
+                active_session_key or "", ""
+            )
+            turn_tools = BackendAuthRegistry(turn_tools, self.backend_auth, turn)
         file_state_token = bind_file_states(runtime.file_state_store.for_session(active_session_key))
         try:
             result = await self.runner.run(AgentRunSpec(
                 initial_messages=initial_messages,
-                tools=tools if tools is not None else self.tools,
+                tools=turn_tools,
                 model=self.model,
                 max_iterations=self.max_iterations,
                 max_tool_result_chars=self.max_tool_result_chars,
@@ -1372,6 +1381,13 @@ class AgentLoop:
         profile = profile_for_session_key(session_key or msg.session_key)
         policy = self.tool_policies.get(profile) if profile else None
         token = active_tool_policy.set(policy)
+        # From the message as it arrived, before document text is added to it.
+        turn = (
+            self.backend_auth.start_turn(session_key or msg.session_key, msg.content)
+            if self.backend_auth.enabled
+            else None
+        )
+        turn_token = active_backend_turn.set(turn)
         try:
             return await self._process_message_in_profile(
                 msg,
@@ -1383,6 +1399,7 @@ class AgentLoop:
                 pending_queue=pending_queue,
             )
         finally:
+            active_backend_turn.reset(turn_token)
             active_tool_policy.reset(token)
 
     async def _process_message_in_profile(

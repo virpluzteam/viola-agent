@@ -44,6 +44,27 @@
             "serverKey": []
           }
         ],
+        "parameters": [
+          {
+            "name": "X-Backend-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The user's token for the project's backend, given to the tools in `tools.backendAuth`. The model never sees it. Ignored when that setting is off."
+          },
+          {
+            "name": "X-Backend-Mobile",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\+?[0-9]{6,15}$"
+            },
+            "description": "The user's verified phone number, used to get a new token from `tokenUrl` when the backend refuses the current one."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {

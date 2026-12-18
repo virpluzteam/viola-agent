@@ -23,3 +23,9 @@ The only escape hatch is `configure_ssrf_whitelist(cidrs)`, which reads from `co
 `tools/sandbox.py` provides optional command wrapping. The only backend currently shipped is `bwrap` (bubblewrap), intended for containerized deployments. On Windows and bare-metal Linux without `bwrap`, commands run in the native shell with workspace restriction as the only guard.
 
 **Rule**: If adding a new sandbox backend, implement `_wrap_<name>(command, workspace, cwd) -> str` and register it in `_BACKENDS`.
+
+## Backend Sign-in
+
+`agent/backend_auth.py` calls a project's backend as the current user (`tools.backendAuth`). The identity comes only from the `X-Backend-*` headers of a server-key request, or from the number of a `wa:` session. `tokenUrl` is operator configuration, so it may be an internal address and does not go through `validate_url_target`.
+
+**Rule**: Never read the user's identity or token from message text; users can write it. Never pass the token to the model, the logs or the session history.

@@ -212,6 +212,52 @@ off by default, give it more:
 Page images are saved next to the PDF in the `media` folder and are not deleted
 automatically. As with photos, their paths stay in the chat history the model sees.
 
+### Backend sign-in and confirmations
+
+For MCP servers that call your backend as the current user. Off until `servers` is set in
+`config.json`:
+
+```json
+{
+  "tools": {
+    "mcpServers": { "backend-bookings": { "command": "python3", "args": ["-m", "crud_bookings"] } },
+    "backendAuth": {
+      "servers": ["backend-bookings"],
+      "tokenUrl": "${BACKEND_URL}/api/whatsapp-auth/token",
+      "secret": "${INTERNAL_SECRET}"
+    }
+  }
+}
+```
+
+On the listed servers the agent:
+
+- **Adds the user's token** to every tool that has a `bearer_token` parameter (`tokenParam`
+  to rename it). The model sees neither the token nor the parameter, so leave the
+  parameter out of the tool's description too.
+- **Renews a refused token.** When a tool returns `Error: HTTP 401 ...`, it asks `tokenUrl`
+  for a new one and retries once: `POST {"mobile_digits": "852..."}` with `secret` in the
+  `X-Backend-Secret` header (`secretHeader`), answered by `{"access_token": "..."}`.
+- **Waits for the user before risky changes** (`confirmWrites`, on by default). A tool can
+  ask for confirmation by returning `{"confirmation_required": true, "confirm_code": "..."}`;
+  that code is refused until the user's next message. A message asking to undo something
+  cannot call write tools until the user answers. Write tools are those whose name starts or
+  ends with a word such as `create`, `update`, `cancel` or `delete`; add others to
+  `writeTools` (`["*_void"]`).
+
+Who the user is:
+
+| Channel | Source |
+|---|---|
+| Your backend or webhook, through `/v1/chat/completions` | Headers `X-Backend-Token` (the user's token) and `X-Backend-Mobile` (their verified number, only for renewals) |
+| The built-in Twilio webhook | The sender's number, verified by Twilio's signature; needs `tokenUrl` |
+
+Do not put the token in the message: the agent removes `[Backend-Bearer: ...]` lines and
+does not use them. Without a signed-in user, tools that take a token are not called.
+
+The guard does not judge the user's answer: after any new message the model decides whether
+it was a yes. Keep your backend's own permission checks.
+
 ## Data and backups
 
 Everything the agent keeps is in one folder: `./data` with Docker (`VIOLA_DATA_PATH`), or

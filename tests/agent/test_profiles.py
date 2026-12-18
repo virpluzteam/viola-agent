@@ -236,6 +236,7 @@ async def test_loop_applies_the_profile_of_the_session(session_key: str, expecte
 
     fake = SimpleNamespace(
         tool_policies=build_policies(ProfilesConfig()),
+        backend_auth=SimpleNamespace(enabled=False),
         _process_message_in_profile=_inner,
     )
     msg = SimpleNamespace(session_key="ignored")

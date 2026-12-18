@@ -195,6 +195,16 @@ class Doctor:
             self._add("Config", "MCP servers", OK,
                       f"{', '.join(servers)} (configured; connected on start)")
 
+        auth = config.tools.backend_auth
+        if auth.servers:
+            if auth.token_url:
+                detail = f"{', '.join(auth.servers)}; new tokens from {auth.token_url}"
+                self._add("Config", "backend sign-in", OK, detail)
+            else:
+                self._add("Config", "backend sign-in", WARN,
+                          f"{', '.join(auth.servers)}; no tokenUrl: refused tokens are not "
+                          "renewed and WhatsApp users cannot sign in")
+
         self._check_shared_skills(config)
 
     def _check_shared_skills(self, config: Any) -> None:
